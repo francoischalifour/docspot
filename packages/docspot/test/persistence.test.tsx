@@ -304,3 +304,38 @@ it('starts a fresh session when the history instance changes', async () => {
     'Second question'
   );
 });
+
+it('retains the last 50 questions with their replies without shortening the live chat', async () => {
+  const messages = Array.from({ length: 51 }, (_, index) => [
+    {
+      id: 'q' + index,
+      role: 'user' as const,
+      parts: [{ type: 'text', text: 'Question ' + index }],
+    },
+    {
+      id: 'a' + index,
+      role: 'assistant' as const,
+      parts: [{ type: 'text', text: 'Answer ' + index }],
+    },
+  ]).flat();
+  importDocspotHistory({
+    conversations: [{ id: 'long', title: 'Question 0', messages }],
+    panel: { open: true, conversationId: 'long' },
+  });
+  const { chat } = createTestChat({ answer: () => 'Newest answer' });
+  const view = <Docspot chat={chat} history />;
+  const screen = await render(view);
+  const log = page.getByRole('log');
+  const line = (text: string) => log.getByText(text, { exact: true });
+  await expect.element(line('Question 1')).toBeInTheDocument();
+  expect(line('Answer 0').query()).toBeNull();
+  await page.getByRole('textbox').fill('Newest question');
+  await userEvent.keyboard('{Enter}');
+  await expect.element(line('Newest answer')).toBeInTheDocument();
+  await expect.element(line('Question 1')).toBeInTheDocument();
+  await screen.unmount();
+  await render(view);
+  await expect.element(line('Newest answer')).toBeInTheDocument();
+  await expect.element(line('Question 2')).toBeInTheDocument();
+  expect(line('Answer 1').query()).toBeNull();
+});

@@ -1094,3 +1094,70 @@ it('keeps controlled chat open across a transport change without forwarding a de
   await userEvent.keyboard('Hello{Enter}');
   await expect.element(answers().getByText('First.')).toBeVisible();
 });
+
+it.each(['', '%20%09'])(
+  'opens a blank prompt (%s) without sending it',
+  async prompt => {
+    const { chat, requests } = createTestChat();
+    history.replaceState(null, '', '/docs?lang=en&prompt=' + prompt);
+    await render(<Docspot chat={chat} syncUrl />);
+    await expect.element(composer()).toHaveFocus();
+    await expect.element(composer()).toHaveValue('');
+    expect(location.search).toBe('?lang=en');
+    expect(requests).toHaveLength(0);
+  }
+);
+
+it('only loads known pages from chat links', async () => {
+  const { chat, requests } = createTestChat({ answer: () => 'Done.' });
+  const loadPage = vi.fn<DocspotLoadPage>(async () => 'Guide content');
+  history.replaceState(null, '', '/docs?prompt=Explain&askPage=/unknown');
+  await render(
+    <Docspot chat={chat} syncUrl context={{ page: guide, loadPage }} />
+  );
+  await expect.element(answers()).toHaveLength(1);
+  expect(requests[0]?.page).toBeUndefined();
+  expect(loadPage).not.toHaveBeenCalled();
+
+  history.pushState(
+    null,
+    '',
+    '/docs?draft=More&askPage=/docs/guides/zoom%23setup'
+  );
+  await expect.element(composer()).toHaveValue('More');
+  await userEvent.keyboard('{Enter}');
+  await expect.element(answers()).toHaveLength(2);
+  expect(requests[1]?.page?.content).toBe('Guide content');
+  expect(loadPage).toHaveBeenCalledTimes(1);
+});
+
+it('reuses recent pages and evicts old page content within a conversation', async () => {
+  const { chat } = createTestChat({ answer: ({ index }) => 'Answer ' + index });
+  const loaded: string[] = [];
+  const loadPage: DocspotLoadPage = async ({ url }) => {
+    loaded.push(url);
+    return url;
+  };
+  const view = (url: string) => (
+    <Docspot chat={chat} context={{ page: { url }, loadPage }} />
+  );
+  const screen = await render(view('/a'));
+  await openChat();
+  for (const [index, url] of [
+    '/a',
+    '/b',
+    '/c',
+    '/d',
+    '/e',
+    '/a#part',
+    '/f',
+    '/a',
+    '/b',
+  ].entries()) {
+    await screen.rerender(view(url));
+    await composer().fill('Explain this page');
+    await userEvent.keyboard('{Enter}');
+    await expect.element(answers().getByText('Answer ' + index)).toBeVisible();
+  }
+  expect(loaded).toEqual(['/a', '/b', '/c', '/d', '/e', '/f', '/b']);
+});
