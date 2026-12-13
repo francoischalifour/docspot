@@ -252,6 +252,7 @@ export function useSearchController(
   useEffect(
     () => () => {
       clearTimeout(queryWriteRef.current);
+      leavingRef.current = null;
       earlySearchRef.current?.controller.abort();
     },
     []
@@ -287,6 +288,10 @@ export function useSearchController(
         writeQuery(queryRef.current, transition.url === 'replace');
       return;
     }
+    // A parent can close search without going through requestOpen.
+    stopLeaving();
+    clearTimeout(queryWriteRef.current);
+    sendEarlySearch('');
     emit({ type: 'search.close' });
     if (transition.url !== 'none') writeQuery(null, true);
     const target =

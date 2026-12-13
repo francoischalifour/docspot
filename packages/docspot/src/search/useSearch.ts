@@ -381,11 +381,13 @@ export function useSearch() {
     };
   }, [autocomplete]);
 
-  // Recent pages may change in another tab while search is open.
-  useEffect(
-    () => stores.recentPages.subscribe(() => void autocomplete.refresh()),
-    [autocomplete, stores]
-  );
+  // Recent pages only appear before typing. Saving a result must not
+  // repeat the query that found it.
+  const showsRecent = !query;
+  useEffect(() => {
+    if (showsRecent)
+      return stores.recentPages.subscribe(() => void autocomplete.refresh());
+  }, [autocomplete, stores, showsRecent]);
 
   const syncQuery = useEffectEvent(() => {
     if (state.query !== search.query) {
@@ -721,7 +723,7 @@ export function useSearch() {
     groups,
     activeOption: activeItem,
     statusMessage: status,
-    list: { ref: bindList, element: listRef, canScrollDown },
+    list: { ref: bindList, canScrollDown },
     getFormProps,
     getLabelProps: () => autocomplete.getLabelProps(),
     getInputProps,
@@ -747,7 +749,6 @@ export function useSearch() {
     clearRecent: () => {
       stores.recentPages.set([]);
       config.emit({ type: 'search.clearRecent' });
-      void autocomplete.refresh();
       inputElement?.focus();
     },
   };
