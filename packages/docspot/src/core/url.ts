@@ -37,12 +37,12 @@ export function writeSearchQuery(search: string, query: string | null) {
 
 export function readChatLink(search: string): ChatLink | null {
   const params = new URLSearchParams(search);
-  const prompt = params.get('prompt');
+  const prompt = params.get('prompt')?.trim();
   const text = prompt ?? params.get('draft');
   if (text === null) return null;
   return {
     text,
-    action: prompt === null ? 'draft' : 'submit',
+    action: prompt ? 'submit' : 'draft',
     pageUrl: params.get('askPage') ?? undefined,
   };
 }

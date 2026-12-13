@@ -113,24 +113,16 @@ export function useChatController(
     return 'follow' in context ? currentPage : context.page;
   }
 
-  function resolve(page: DocspotPage): DocspotPage {
-    if (isSamePage(page, currentPage)) return { ...currentPage, ...page };
-    const known = resolvePage?.(page.url);
-    return known ? { ...page, ...known } : page;
-  }
-
-  /** A page named by a link; one the site does not know attaches nothing. */
-  function resolveLinkPage(url: string): DocspotPage | null {
-    if (!resolvePage) return { url };
-    if (isSamePage({ url }, currentPage)) return currentPage ?? null;
-    return resolvePage(url) ?? null;
-  }
-
-  function contextFor(page: DocspotPage | null): PageContext {
+  function contextFor(
+    page: DocspotPage | null,
+    fromLink: boolean
+  ): PageContext {
     if (!page) return { page: undefined };
-    return isSamePage(page, currentPage)
-      ? { follow: true }
-      : { page: resolve(page) };
+    if (isSamePage(page, currentPage)) return { follow: true };
+    const known = resolvePage?.(page.url);
+    // Only the site can supply a page for an untrusted link.
+    if (fromLink) return { page: known };
+    return { page: known ? { ...page, ...known } : page };
   }
 
   function setDraft(draft: string) {
@@ -205,7 +197,9 @@ export function useChatController(
       return;
     }
     const nextContext =
-      request.page === undefined ? pageContext : contextFor(request.page);
+      request.page === undefined
+        ? pageContext
+        : contextFor(request.page, request.source === 'url');
     setPageContext(nextContext);
     const target = current ?? replaceSession(loaded, createSession(loaded));
     if (request.action === 'draft') {
@@ -403,7 +397,7 @@ export function useChatController(
         {
           action: link.action,
           text: link.text,
-          page: link.pageUrl ? resolveLinkPage(link.pageUrl) : undefined,
+          page: link.pageUrl ? { url: link.pageUrl } : undefined,
           source: 'url',
         },
         { linkKey }
