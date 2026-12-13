@@ -7,7 +7,6 @@ import {
   type Session,
   ask,
   createSession,
-  discard,
   stop,
   toConversation,
 } from '@/chat/session';
@@ -30,9 +29,7 @@ export function createRuntime(
     ask: (session, question, page, source) =>
       ask(session as Session, question, page, source),
     stop: session => stop(session as Session),
-    discard: session => discard(session as Session),
-    toConversation: session =>
-      toConversation(session.id, (session as Session).messages),
+    toConversation: session => toConversation(session as Session),
     Conversation: RuntimeConversation,
   };
 }

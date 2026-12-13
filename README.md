@@ -66,6 +66,7 @@ Each entry point loads only what it needs. Search-only pages never load chat cod
 | `docspot/algolia-chat` | `createAlgoliaChat()` for Algolia Agent Studio                           | `ai`, `@ai-sdk/react`     |
 | `docspot/minisearch`   | `createMiniSearchSearch()` for an index in the browser                   | `minisearch`              |
 | `docspot/handoffs`     | `chatGptHandoff()` and `claudeHandoff()`, to continue a search elsewhere | `react`                   |
+| `docspot/locale`       | Interface languages and `pluralize()`                                    | None                      |
 | `docspot/styles.css`   | The stylesheet, themed with CSS variables                                | None                      |
 
 ## Showcase

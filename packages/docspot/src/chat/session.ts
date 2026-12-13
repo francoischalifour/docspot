@@ -37,7 +37,13 @@ export type Session = Chat<UIMessage>;
 const pendingResponses = new WeakMap<Session, Promise<void>>();
 const queuedQuestions = new WeakMap<Session, symbol>();
 const discardedSessions = new WeakSet<Session>();
-const sessionEvents = new WeakMap<Session, (event: DocspotEvent) => void>();
+const sessionInfo = new WeakMap<
+  Session,
+  {
+    onEvent: (event: DocspotEvent) => void;
+    title?: string;
+  }
+>();
 
 /** The page attached to the latest question, if any. */
 export function getQuestionPage(messages: UIMessage[]) {
@@ -50,23 +56,23 @@ export function getQuestionPage(messages: UIMessage[]) {
 }
 
 export function toConversation(
-  id: string,
-  messages: UIMessage[]
+  chat: Session,
+  messages: UIMessage[] = chat.messages
 ): StoredConversation | null {
   const firstQuestion = messages.find(message => message.role === 'user');
   if (!firstQuestion) return null;
   return {
-    id,
-    title: getMessageText(firstQuestion),
+    id: chat.id,
+    // The original question can fall outside the saved history window.
+    title: sessionInfo.get(chat)?.title ?? getMessageText(firstQuestion),
     page: getQuestionPage(messages),
     messages: messages as StoredMessage[],
   };
 }
 
-/**
- * Loads attached page content once per page and conversation, then sends it
- * as structured context for the integration to map into its request.
- */
+const PAGE_CACHE_LIMIT = 5;
+
+/** Reuse the most recently attached pages within this conversation. */
 function withPageContent(
   transport: ChatTransport<UIMessage>,
   loadPage: DocspotLoadPage | undefined,
@@ -77,16 +83,23 @@ function withPageContent(
     if (!loadPage) return Promise.resolve(null);
     const key = stripHash(page.url);
     let content = contents.get(key);
-    if (!content) {
+    if (content) {
+      // Refresh insertion order so the oldest entry is least recently used.
+      contents.delete(key);
+    } else {
       content = loadPage(page, {
         signal: signal ?? new AbortController().signal,
       }).then(result =>
         typeof result === 'string' ? { content: result } : result
       );
-      contents.set(key, content);
-      // A failed load is retried with the next question.
-      content.catch(() => contents.delete(key));
+      // An evicted request may fail after the page was loaded again.
+      content.catch(() => {
+        if (contents.get(key) === content) contents.delete(key);
+      });
+      if (contents.size >= PAGE_CACHE_LIMIT)
+        contents.delete(contents.keys().next().value!);
     }
+    contents.set(key, content);
     return content;
   }
   return {
@@ -152,13 +165,13 @@ export function createSession(
             }
           : candidate
       );
-      const conversation = toConversation(id, chat.messages);
+      const conversation = toConversation(chat);
       if (conversation) onSave(conversation);
       if (isAbort) onEvent({ type: 'chat.stop', conversationId: id });
       else if (!isError) onEvent({ type: 'chat.answer', conversationId: id });
     },
   });
-  sessionEvents.set(chat, onEvent);
+  sessionInfo.set(chat, { onEvent, title: saved?.title });
   return chat;
 }
 
@@ -196,7 +209,7 @@ export async function ask(
     page: attached,
     askedAt: new Date().toISOString(),
   };
-  sessionEvents.get(chat)?.({
+  sessionInfo.get(chat)?.onEvent({
     type: 'chat.submit',
     conversationId: chat.id,
     question: text,
@@ -214,7 +227,9 @@ export async function ask(
 
 /** Retries the latest answer in place, with the page its question used. */
 export function retry(chat: Session) {
-  sessionEvents.get(chat)?.({ type: 'chat.retry', conversationId: chat.id });
+  sessionInfo
+    .get(chat)
+    ?.onEvent({ type: 'chat.retry', conversationId: chat.id });
   chat.clearError();
   return track(
     chat,

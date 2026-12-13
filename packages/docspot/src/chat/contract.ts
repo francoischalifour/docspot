@@ -81,8 +81,6 @@ export type ChatRuntime = {
     source: DocspotQuestionSource
   ) => Promise<void>;
   stop: (session: ChatSession) => void;
-  /** Stops a removed conversation without saving it again. */
-  discard: (session: ChatSession) => void;
   toConversation: (session: ChatSession) => StoredConversation | null;
   Conversation: ComponentType<
     Omit<ConversationProps, 'holdFirstStep' | 'tools'>

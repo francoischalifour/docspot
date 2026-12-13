@@ -26,9 +26,7 @@ export type ChatLifecycleEvent =
   | { type: 'loaded'; intent: ChatIntent }
   /** The runtime failed to load for this intent, after retrying. */
   | { type: 'loadFailed'; intent: ChatIntent }
-  | { type: 'close' }
-  /** The chat transport changed: everything starts over, closed. */
-  | { type: 'reset' };
+  | { type: 'close' };
 
 export const closedChat: ChatLifecycle = { status: 'closed' };
 
@@ -51,7 +49,6 @@ export function chatLifecycle(
         ? { status: 'failed', intent: event.intent }
         : state;
     case 'close':
-    case 'reset':
       return state.status === 'closed' ? state : closedChat;
   }
 }

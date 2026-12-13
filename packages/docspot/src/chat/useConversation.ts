@@ -123,7 +123,6 @@ export function useConversation(props: ConversationProps) {
     lastMessage,
     busy,
     error,
-    hasVisibleAnswer,
     /** What the agent is doing before its answer text arrives. */
     progress: getAnswerProgress(lastMessage, messages, question),
     /**
@@ -139,7 +138,7 @@ export function useConversation(props: ConversationProps) {
       ),
     pageSuggestions,
     composerRef,
-    current: toConversation(chat.id, chatMessages),
+    current: toConversation(chat, chatMessages),
     navigate,
     toInternal,
     ask,

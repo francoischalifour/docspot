@@ -65,6 +65,7 @@ export function useSearchController(
   });
   const isOpen = props.searchOpen ?? state.isOpen;
   const query = props.query ?? state.query;
+  const wasOpenRef = useRef(isOpen);
   const isOpenRef = useRef(isOpen);
   isOpenRef.current = isOpen;
   const queryRef = useRef(query);
@@ -244,6 +245,7 @@ export function useSearchController(
       setState(current => ({ ...current, query: next }));
     props.onQueryChange?.(next);
     clearTimeout(queryWriteRef.current);
+    if (!url) return;
     queryWriteRef.current = setTimeout(() => {
       if (isOpenRef.current) writeQuery(next, true);
     }, QUERY_URL_DELAY_MS);
@@ -252,6 +254,7 @@ export function useSearchController(
   useEffect(
     () => () => {
       clearTimeout(queryWriteRef.current);
+      leavingRef.current = null;
       earlySearchRef.current?.controller.abort();
     },
     []
@@ -261,6 +264,11 @@ export function useSearchController(
   useEffect(() => {
     if (query === typedQueryRef.current) return;
     typedQueryRef.current = query;
+    clearTimeout(queryWriteRef.current);
+    // Opening writes its own history entry. A parent replacing the query
+    // while open updates that entry, unless the URL supplied the query.
+    if (isOpen && wasOpenRef.current && writtenQueryRef.current !== query)
+      writeQuery(query, true);
     setState(current => ({ ...current, version: current.version + 1 }));
   }, [query]);
 
@@ -287,6 +295,10 @@ export function useSearchController(
         writeQuery(queryRef.current, transition.url === 'replace');
       return;
     }
+    // A parent can close search without going through requestOpen.
+    stopLeaving();
+    clearTimeout(queryWriteRef.current);
+    sendEarlySearch('');
     emit({ type: 'search.close' });
     if (transition.url !== 'none') writeQuery(null, true);
     const target =
@@ -298,7 +310,6 @@ export function useSearchController(
     if (isElementVisible(target)) target.focus({ preventScroll: true });
     else triggers.findVisible()?.focus({ preventScroll: true });
   });
-  const wasOpenRef = useRef(isOpen);
   useEffect(() => {
     if (wasOpenRef.current === isOpen) return;
     wasOpenRef.current = isOpen;

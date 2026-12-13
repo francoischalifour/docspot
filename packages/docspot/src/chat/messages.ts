@@ -79,11 +79,12 @@ export function getAnswerProgress(
 /** Answers render once they have text or sources, so empty ones take no space. */
 export function hasMessageContent(
   message: UIMessage,
-  options: { streaming: boolean; holdFirstStep: boolean; tools: DocspotTools }
+  options: { streaming: boolean; holdFirstStep: boolean; tools: DocspotTools },
+  text = getMessageText(message, options)
 ) {
   if (message.role === 'user') return true;
   return (
-    Boolean(getMessageText(message, options)) ||
+    Boolean(text) ||
     getRenderedToolCalls(message.parts, options.tools).length > 0 ||
     (!options.streaming &&
       message.parts.some(part => part.type === 'source-url'))

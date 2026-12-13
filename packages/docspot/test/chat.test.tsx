@@ -1020,3 +1020,144 @@ it('draws the send button as disabled until there is a question', async () => {
   expect(style().backgroundColor).toBe(probe(primary));
   expect(style().width).toBe('28px');
 });
+
+it('cancels linked questions when unmounted during startup', async () => {
+  const { transport, requests } = createTestChat({
+    answer: () => ({ text: 'Unexpected.' }),
+  });
+  let release!: (value: typeof transport) => void;
+  const ready = new Promise<typeof transport>(resolve => {
+    release = resolve;
+  });
+  const chat = createChat({ transport: () => ready });
+  history.replaceState(null, '', '?prompt=Cancelled');
+  const screen = await render(<Docspot chat={chat} syncUrl />);
+  await expect.element(panel().getByText('Opening chat')).toBeVisible();
+  await screen.unmount();
+  release(transport);
+  // A second instance finishes loading through the same transport.
+  await render(<Docspot chat={chat} chatOpen />);
+  await expect.element(composer()).toBeVisible();
+  expect(location.search).toBe('?prompt=Cancelled');
+  expect(requests).toHaveLength(0);
+});
+
+it('drops a deferred question when the reader leaves its URL', async () => {
+  const { chat, requests } = createTestChat({
+    answer: () => ({ text: 'Unexpected.' }),
+  });
+  const onChatOpenChange = vi.fn();
+  history.replaceState(null, '', '?prompt=Cancelled');
+  const screen = await render(
+    <Docspot
+      chat={chat}
+      chatOpen={false}
+      onChatOpenChange={onChatOpenChange}
+      syncUrl
+    />
+  );
+  expect(onChatOpenChange).toHaveBeenCalledWith(true);
+  history.pushState(null, '', '/other');
+  dispatchEvent(new PopStateEvent('popstate'));
+  await screen.rerender(<Docspot chat={chat} chatOpen syncUrl />);
+  await expect.element(composer()).toBeVisible();
+  expect(requests).toHaveLength(0);
+});
+
+it('keeps controlled chat open across a transport change without forwarding a deferred question', async () => {
+  const first = createTestChat({ answer: () => ({ text: 'First.' }) });
+  const second = createTestChat({ answer: () => ({ text: 'Second.' }) });
+  function Ask() {
+    const { submitQuestion } = useDocspot();
+    return <button onClick={() => submitQuestion('Private')}>Ask first</button>;
+  }
+  const screen = await render(
+    <Docspot.Root chat={first.chat} chatOpen={false}>
+      <Ask />
+      <Docspot.ChatPanel />
+    </Docspot.Root>
+  );
+  await page.getByRole('button', { name: 'Ask first' }).click();
+  await screen.rerender(
+    <Docspot.Root chat={second.chat} chatOpen>
+      <Docspot.ChatPanel />
+    </Docspot.Root>
+  );
+  await expect.element(composer()).toBeVisible();
+  expect(second.requests).toHaveLength(0);
+  await screen.rerender(
+    <Docspot.Root chat={first.chat} chatOpen>
+      <Docspot.ChatPanel />
+    </Docspot.Root>
+  );
+  await expect.element(composer()).toHaveFocus();
+  await userEvent.keyboard('Hello{Enter}');
+  await expect.element(answers().getByText('First.')).toBeVisible();
+});
+
+it.each(['', '%20%09'])(
+  'opens a blank prompt (%s) without sending it',
+  async prompt => {
+    const { chat, requests } = createTestChat();
+    history.replaceState(null, '', '/docs?lang=en&prompt=' + prompt);
+    await render(<Docspot chat={chat} syncUrl />);
+    await expect.element(composer()).toHaveFocus();
+    await expect.element(composer()).toHaveValue('');
+    expect(location.search).toBe('?lang=en');
+    expect(requests).toHaveLength(0);
+  }
+);
+
+it('only loads known pages from chat links', async () => {
+  const { chat, requests } = createTestChat({ answer: () => 'Done.' });
+  const loadPage = vi.fn<DocspotLoadPage>(async () => 'Guide content');
+  history.replaceState(null, '', '/docs?prompt=Explain&askPage=/unknown');
+  await render(
+    <Docspot chat={chat} syncUrl context={{ page: guide, loadPage }} />
+  );
+  await expect.element(answers()).toHaveLength(1);
+  expect(requests[0]?.page).toBeUndefined();
+  expect(loadPage).not.toHaveBeenCalled();
+
+  history.pushState(
+    null,
+    '',
+    '/docs?draft=More&askPage=/docs/guides/zoom%23setup'
+  );
+  await expect.element(composer()).toHaveValue('More');
+  await userEvent.keyboard('{Enter}');
+  await expect.element(answers()).toHaveLength(2);
+  expect(requests[1]?.page?.content).toBe('Guide content');
+  expect(loadPage).toHaveBeenCalledTimes(1);
+});
+
+it('reuses recent pages and evicts old page content within a conversation', async () => {
+  const { chat } = createTestChat({ answer: ({ index }) => 'Answer ' + index });
+  const loaded: string[] = [];
+  const loadPage: DocspotLoadPage = async ({ url }) => {
+    loaded.push(url);
+    return url;
+  };
+  const view = (url: string) => (
+    <Docspot chat={chat} context={{ page: { url }, loadPage }} />
+  );
+  const screen = await render(view('/a'));
+  await openChat();
+  for (const [index, url] of [
+    '/a',
+    '/b',
+    '/c',
+    '/d',
+    '/e',
+    '/a#part',
+    '/f',
+    '/a',
+    '/b',
+  ].entries()) {
+    await screen.rerender(view(url));
+    await composer().fill('Explain this page');
+    await userEvent.keyboard('{Enter}');
+    await expect.element(answers().getByText('Answer ' + index)).toBeVisible();
+  }
+  expect(loaded).toEqual(['/a', '/b', '/c', '/d', '/e', '/f', '/b']);
+});

@@ -43,38 +43,24 @@ export function ConversationLog() {
         aria-live="off"
         className="docspot-chat-log"
       >
-        {chatMessages.map(message => {
-          const streaming = busy && message === lastMessage;
-          return (
-            // Hidden rather than removed, so an answer that has not
-            // started adds no gap while keeping its scroll position.
-            <div
-              key={message.id}
-              className="docspot-chat-item"
-              hidden={
-                !hasMessageContent(message, { streaming, holdFirstStep, tools })
-              }
-            >
-              <ChatMessage
-                message={message}
-                streaming={streaming}
-                holdFirstStep={holdFirstStep}
-                tools={tools}
-                onToolOutput={conversation.addToolOutput}
-                messages={messages}
-                onNavigate={conversation.navigate}
-                toInternalUrl={conversation.toInternal}
-                onRetry={
-                  !busy &&
-                  message === lastMessage &&
-                  message.role === 'assistant'
-                    ? conversation.retryAnswer
-                    : undefined
-                }
-              />
-            </div>
-          );
-        })}
+        {chatMessages.map(message => (
+          <ChatMessage
+            key={message.id}
+            message={message}
+            streaming={busy && message === lastMessage}
+            holdFirstStep={holdFirstStep}
+            tools={tools}
+            onToolOutput={conversation.addToolOutput}
+            messages={messages}
+            onNavigate={conversation.navigate}
+            toInternalUrl={conversation.toInternal}
+            onRetry={
+              !busy && message === lastMessage && message.role === 'assistant'
+                ? conversation.retryAnswer
+                : undefined
+            }
+          />
+        ))}
         {conversation.showsProgress && (
           <div role="status" className="docspot-chat-progress">
             <Shimmer>{conversation.progress}</Shimmer>

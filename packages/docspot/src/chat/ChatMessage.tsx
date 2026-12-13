@@ -35,22 +35,28 @@ export const ChatMessage = memo(function ChatMessage({
   toInternalUrl,
   onRetry,
 }: ChatMessageProps) {
-  if (!hasMessageContent(message, { streaming, holdFirstStep, tools }))
-    return null;
-  const text = getMessageText(message, { streaming, holdFirstStep });
-  return message.role === 'user' ? (
-    <QuestionMessage message={message} text={text} messages={messages} />
-  ) : (
-    <AnswerMessage
-      message={message}
-      text={text}
-      streaming={streaming}
-      tools={tools}
-      onToolOutput={onToolOutput}
-      messages={messages}
-      onNavigate={onNavigate}
-      toInternalUrl={toInternalUrl}
-      onRetry={onRetry}
-    />
+  const options = { streaming, holdFirstStep, tools };
+  const text = getMessageText(message, options);
+  const visible = hasMessageContent(message, options, text);
+  // Keep the row mounted for scroll position, without a gap before content.
+  return (
+    <div className="docspot-chat-item" hidden={!visible}>
+      {visible &&
+        (message.role === 'user' ? (
+          <QuestionMessage message={message} text={text} messages={messages} />
+        ) : (
+          <AnswerMessage
+            message={message}
+            text={text}
+            streaming={streaming}
+            tools={tools}
+            onToolOutput={onToolOutput}
+            messages={messages}
+            onNavigate={onNavigate}
+            toInternalUrl={toInternalUrl}
+            onRetry={onRetry}
+          />
+        ))}
+    </div>
   );
 });

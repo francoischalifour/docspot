@@ -621,3 +621,27 @@ it('sends a question once a parent controlling chat opens it', async () => {
     .element(page.getByRole('button', { name: 'Hide Ask AI' }))
     .not.toBeInTheDocument();
 });
+
+it('keeps the URL in sync when a parent replaces a typed query', async () => {
+  history.replaceState(null, '', '/docs?tab=api');
+  function Page({ replacement }: { replacement?: string }) {
+    const [query, setQuery] = useState('');
+    return (
+      <Docspot
+        search={() => results}
+        query={replacement ?? query}
+        onQueryChange={setQuery}
+        syncUrl
+      />
+    );
+  }
+  const screen = await render(<Page />);
+  await page.getByRole('button', { name: 'Search docs' }).click();
+  await searchInput().fill('typed');
+  await screen.rerender(<Page replacement="replacement" />);
+  await expect.element(searchInput()).toHaveValue('replacement');
+  await expect.poll(() => location.search).toBe('?tab=api&q=replacement');
+  history.back();
+  await expect.element(searchDialog()).not.toBeInTheDocument();
+  expect(location.search).toBe('?tab=api');
+});

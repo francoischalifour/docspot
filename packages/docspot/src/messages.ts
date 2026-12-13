@@ -54,7 +54,9 @@ function fillAssistant<T extends object>(group: T, assistant: string): T {
   const filled: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(group))
     filled[key] =
-      typeof value === 'string' ? value.replace(ASSISTANT, assistant) : value;
+      typeof value === 'string'
+        ? value.replace(ASSISTANT, () => assistant)
+        : value;
   return filled as T;
 }
 
