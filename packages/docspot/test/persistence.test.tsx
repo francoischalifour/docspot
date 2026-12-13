@@ -333,9 +333,15 @@ it('retains the last 50 questions with their replies without shortening the live
   await userEvent.keyboard('{Enter}');
   await expect.element(line('Newest answer')).toBeInTheDocument();
   await expect.element(line('Question 1')).toBeInTheDocument();
+  const saved = localStorage.getItem('docspot:conversations');
+  expect(saved).toContain('Newest answer');
+  expect(saved).not.toContain('"Answer 1"');
   await screen.unmount();
   await render(view);
   await expect.element(line('Newest answer')).toBeInTheDocument();
   await expect.element(line('Question 2')).toBeInTheDocument();
   expect(line('Answer 1').query()).toBeNull();
+  await expect
+    .element(page.getByRole('button', { name: 'Switch chat, Question 0' }))
+    .toBeVisible();
 });

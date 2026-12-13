@@ -138,7 +138,7 @@ export function useConversation(props: ConversationProps) {
       ),
     pageSuggestions,
     composerRef,
-    current: toConversation(chat.id, chatMessages),
+    current: toConversation(chat, chatMessages),
     navigate,
     toInternal,
     ask,

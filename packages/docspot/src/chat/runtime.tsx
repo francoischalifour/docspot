@@ -29,8 +29,7 @@ export function createRuntime(
     ask: (session, question, page, source) =>
       ask(session as Session, question, page, source),
     stop: session => stop(session as Session),
-    toConversation: session =>
-      toConversation(session.id, (session as Session).messages),
+    toConversation: session => toConversation(session as Session),
     Conversation: RuntimeConversation,
   };
 }

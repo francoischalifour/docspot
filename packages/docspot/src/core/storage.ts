@@ -3,6 +3,7 @@ import type { DocspotPage } from '@/types';
 const VERSION = 1;
 const RECENT_PAGE_LIMIT = 5;
 const CONVERSATION_LIMIT = 20;
+const QUESTION_LIMIT = 50;
 
 export type StoredPage = {
   url: string;
@@ -225,6 +226,16 @@ function isMessage(value: unknown): value is StoredMessage {
   );
 }
 
+/** Keep replies and tool calls with the question that started them. */
+function recentMessages(messages: StoredMessage[]) {
+  let questions = 0;
+  for (let i = messages.length - 1; i > 0; i--) {
+    if (messages[i]!.role === 'user' && ++questions === QUESTION_LIMIT)
+      return messages.slice(i);
+  }
+  return messages;
+}
+
 function parseConversations(value: unknown): StoredConversation[] | null {
   if (!Array.isArray(value)) return null;
   return value
@@ -239,7 +250,7 @@ function parseConversations(value: unknown): StoredConversation[] | null {
               id: entry.id,
               title: entry.title,
               page: parsePage(entry.page),
-              messages: entry.messages,
+              messages: recentMessages(entry.messages),
             },
           ]
         : []
@@ -324,7 +335,7 @@ export function addConversation(
   conversation: StoredConversation
 ) {
   return [
-    conversation,
+    { ...conversation, messages: recentMessages(conversation.messages) },
     ...conversations.filter(item => item.id !== conversation.id),
   ].slice(0, CONVERSATION_LIMIT);
 }
