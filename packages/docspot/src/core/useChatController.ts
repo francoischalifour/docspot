@@ -98,7 +98,7 @@ export function useChatController(
     setLifecycle(next);
     const wasShown = previous.status !== 'closed';
     const isShown = next.status !== 'closed';
-    if (wasShown !== isShown && event.type !== 'reset') {
+    if (wasShown !== isShown) {
       emit({ type: isShown ? 'chat.open' : 'chat.close' });
       // A full-screen panel would cover the page on the next visit.
       stores.panel.set(state => ({
@@ -340,7 +340,7 @@ export function useChatController(
   });
   useEffect(() => {
     if (props.chatOpen !== undefined) followChatOpen(props.chatOpen);
-  }, [props.chatOpen]);
+  }, [props.chatOpen, chatLoader]);
 
   function toggle() {
     if (lifecycleRef.current.status === 'closed') requestChat();
@@ -374,12 +374,15 @@ export function useChatController(
 
   // A pending load and its session belong to the same transport and history namespace.
   useLayoutEffect(() => {
-    dispatch({ type: 'reset' });
+    setLifecycle(closedChat);
     setSession(null);
     setPageContext({ follow: true });
     return () => {
       const current = sessionRef.current;
       if (current) chatLoader?.get()?.stop(current);
+      // A late loader must not submit after unmount or a provider change.
+      lifecycleRef.current = closedChat;
+      deferredRef.current = null;
       sessionRef.current = null;
       focusPendingRef.current = false;
       pendingLinkRef.current = null;
@@ -406,7 +409,11 @@ export function useChatController(
         },
         { linkKey }
       );
-    } else if (pendingIntent(lifecycleRef.current)?.linkKey) close();
+    } else if (
+      deferredRef.current?.options.linkKey ||
+      pendingIntent(lifecycleRef.current)?.linkKey
+    )
+      close();
   }
 
   const preload = useMemo(
