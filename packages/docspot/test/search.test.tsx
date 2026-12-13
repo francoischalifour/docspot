@@ -1090,3 +1090,39 @@ it('opens with the shortcut on non-Latin and remapped keyboard layouts', async (
   press('k', 'KeyV');
   await expect.element(searchInput()).toHaveFocus();
 });
+
+it('does not repeat a search when saving the selected result', async () => {
+  const search = vi.fn(() => results);
+  await render(<Docspot search={search} navigate={() => {}} />);
+  await openSearch();
+  await searchInput().fill('http');
+  await page.getByRole('option', { name: /HTTP API/ }).click();
+  await expect.element(searchDialog()).not.toBeInTheDocument();
+  await openSearch();
+  await expect
+    .element(page.getByRole('region', { name: 'Recent' }))
+    .toBeVisible();
+  expect(search).toHaveBeenCalledTimes(1);
+});
+
+it('does not let an old navigation close a reopened controlled search', async () => {
+  let finish!: () => void;
+  const navigation = new Promise<void>(resolve => {
+    finish = resolve;
+  });
+  const props = {
+    search: () => results,
+    navigate: () => navigation,
+    onSearchOpenChange: vi.fn(),
+  };
+  const screen = await render(<Docspot {...props} searchOpen />);
+  await searchInput().fill('http');
+  await page.getByRole('option', { name: /HTTP API/ }).click();
+  await expect.element(searchDialog()).toHaveAttribute('aria-busy', 'true');
+  await screen.rerender(<Docspot {...props} searchOpen={false} />);
+  await screen.rerender(<Docspot {...props} searchOpen />);
+  await expect.element(searchDialog()).not.toHaveAttribute('aria-busy');
+  finish();
+  await navigation;
+  expect(props.onSearchOpenChange).not.toHaveBeenCalled();
+});

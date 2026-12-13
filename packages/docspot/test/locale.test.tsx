@@ -42,13 +42,15 @@ it('shows the interface in the locale’s language', async () => {
 
 it('renames the assistant everywhere it is named', async () => {
   const { chat } = createTestChat({ answer: () => ({ text: 'Hi.' }) });
-  await render(<Docspot chat={chat} messages={{ assistant: 'Acme' }} />);
-  await page.getByRole('button', { name: 'Ask Acme' }).click();
+  await render(<Docspot chat={chat} messages={{ assistant: 'Acme $&' }} />);
+  await page.getByRole('button', { name: 'Ask Acme $&' }).click();
   await expect
-    .element(panel('Ask Acme').getByRole('button', { name: 'Hide Ask Acme' }))
+    .element(
+      panel('Ask Acme $&').getByRole('button', { name: 'Hide Ask Acme $&' })
+    )
     .toBeInTheDocument();
   await expect
-    .element(panel('Ask Acme').getByRole('textbox', { name: 'Ask Acme' }))
+    .element(panel('Ask Acme $&').getByRole('textbox', { name: 'Ask Acme $&' }))
     .toHaveFocus();
 });
 

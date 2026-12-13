@@ -1020,3 +1020,77 @@ it('draws the send button as disabled until there is a question', async () => {
   expect(style().backgroundColor).toBe(probe(primary));
   expect(style().width).toBe('28px');
 });
+
+it('cancels linked questions when unmounted during startup', async () => {
+  const { transport, requests } = createTestChat({
+    answer: () => ({ text: 'Unexpected.' }),
+  });
+  let release!: (value: typeof transport) => void;
+  const ready = new Promise<typeof transport>(resolve => {
+    release = resolve;
+  });
+  const chat = createChat({ transport: () => ready });
+  history.replaceState(null, '', '?prompt=Cancelled');
+  const screen = await render(<Docspot chat={chat} syncUrl />);
+  await expect.element(panel().getByText('Opening chat')).toBeVisible();
+  await screen.unmount();
+  release(transport);
+  // A second instance finishes loading through the same transport.
+  await render(<Docspot chat={chat} chatOpen />);
+  await expect.element(composer()).toBeVisible();
+  expect(location.search).toBe('?prompt=Cancelled');
+  expect(requests).toHaveLength(0);
+});
+
+it('drops a deferred question when the reader leaves its URL', async () => {
+  const { chat, requests } = createTestChat({
+    answer: () => ({ text: 'Unexpected.' }),
+  });
+  const onChatOpenChange = vi.fn();
+  history.replaceState(null, '', '?prompt=Cancelled');
+  const screen = await render(
+    <Docspot
+      chat={chat}
+      chatOpen={false}
+      onChatOpenChange={onChatOpenChange}
+      syncUrl
+    />
+  );
+  expect(onChatOpenChange).toHaveBeenCalledWith(true);
+  history.pushState(null, '', '/other');
+  dispatchEvent(new PopStateEvent('popstate'));
+  await screen.rerender(<Docspot chat={chat} chatOpen syncUrl />);
+  await expect.element(composer()).toBeVisible();
+  expect(requests).toHaveLength(0);
+});
+
+it('keeps controlled chat open across a transport change without forwarding a deferred question', async () => {
+  const first = createTestChat({ answer: () => ({ text: 'First.' }) });
+  const second = createTestChat({ answer: () => ({ text: 'Second.' }) });
+  function Ask() {
+    const { submitQuestion } = useDocspot();
+    return <button onClick={() => submitQuestion('Private')}>Ask first</button>;
+  }
+  const screen = await render(
+    <Docspot.Root chat={first.chat} chatOpen={false}>
+      <Ask />
+      <Docspot.ChatPanel />
+    </Docspot.Root>
+  );
+  await page.getByRole('button', { name: 'Ask first' }).click();
+  await screen.rerender(
+    <Docspot.Root chat={second.chat} chatOpen>
+      <Docspot.ChatPanel />
+    </Docspot.Root>
+  );
+  await expect.element(composer()).toBeVisible();
+  expect(second.requests).toHaveLength(0);
+  await screen.rerender(
+    <Docspot.Root chat={first.chat} chatOpen>
+      <Docspot.ChatPanel />
+    </Docspot.Root>
+  );
+  await expect.element(composer()).toHaveFocus();
+  await userEvent.keyboard('Hello{Enter}');
+  await expect.element(answers().getByText('First.')).toBeVisible();
+});
