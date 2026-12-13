@@ -767,7 +767,7 @@ const [query, setQuery] = useState('');
 />;
 ```
 
-Changing the props opens, closes, or fills search as Docspot's own controls do: focus returns to where it was, `onEvent` reports the change, and the URL follows with `syncUrl`. A question asked while a parent keeps chat closed is sent once `chatOpen` turns true.
+Changing the props opens, closes, or fills search as Docspot's own controls do: focus returns to where it was, `onEvent` reports the change, and the URL follows with `syncUrl`. A question asked while a parent keeps chat closed is sent once `chatOpen` turns true. Changing the chat transport or history namespace clears requests queued through the API. Docspot reads links again from the current URL, so leaving a question link while chat is still closed cancels its request.
 
 ### Chat panel layout
 
