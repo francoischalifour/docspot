@@ -220,29 +220,29 @@ The methods keep their identity across renders, so they are safe in effect depen
 
 ## Props
 
-| Prop           | Description                                                                                                                                                                                         |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `search`       | From `createSearch()` or a provider integration                                                                                                                                                     |
-| `chat`         | From `createChat()` or a provider integration                                                                                                                                                       |
-| `context`      | `{ page, suggestions, resolvePage, loadPage }`: the page being read, default suggested questions, and how chat describes pages named by URL and loads their content, once per page and conversation |
-| `defaultItems` | What search lists before typing, in this order. See [Before typing](#before-typing)                                                                                                                 |
-| `items`        | Items found by typing their title or keywords, such as switching the theme. See [Results and items](#results-and-items)                                                                             |
-| `handoffs`     | Places to send a query besides these docs, such as a general assistant. See [Handoffs](#handoffs)                                                                                                   |
-| `navigate`     | `(url, { event }) => void \| Promise`. Search closes once a returned promise resolves; rejection keeps it open. Defaults to `window.location.assign`                                                |
-| `siteUrl`      | The canonical origin, such as `https://example.com`, for copied links, chat page context, and answer links                                                                                          |
-| `history`      | Persists history. Without it, history lasts until the page reloads                                                                                                                                  |
-| `id`           | Scopes persisted history, for several instances on one origin                                                                                                                                       |
-| `owner`        | Element ref that scopes keyboard shortcuts and docked layout. Defaults to the document.                                                                                                             |
-| `shortcuts`    | `{ search, chat }`: keys that open search and toggle chat, or `false` to turn one off. See [Keyboard](#keyboard)                                                                                    |
-| `syncUrl`      | `true` for the browser history, or an adapter for routers that own it                                                                                                                               |
-| `preload`      | `false` loads search and chat only on open, or with `preloadSearch()` and `preloadChat()`                                                                                                           |
-| `searchOpen`   | Controls whether search is open, with `onSearchOpenChange`. See [Controlled state](#controlled-state)                                                                                               |
-| `query`        | Controls the search query, with `onQueryChange`                                                                                                                                                     |
-| `chatOpen`     | Controls whether chat is open, with `onChatOpenChange`                                                                                                                                              |
-| `slots`        | Components that replace parts of the interface                                                                                                                                                      |
-| `locale`       | The interface's language, from `docspot/locale` or your own. See [Languages and text](#languages-and-text)                                                                                          |
-| `messages`     | Text that replaces the locale's, such as `assistant`, the name of who answers                                                                                                                       |
-| `onEvent`      | Receives interaction events, for analytics                                                                                                                                                          |
+| Prop           | Description                                                                                                                                                         |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `search`       | From `createSearch()` or a provider integration                                                                                                                     |
+| `chat`         | From `createChat()` or a provider integration                                                                                                                       |
+| `context`      | `{ page, suggestions, resolvePage, loadPage }`: the page being read, default suggested questions, and how chat describes pages named by URL and loads their content |
+| `defaultItems` | What search lists before typing, in this order. See [Before typing](#before-typing)                                                                                 |
+| `items`        | Items found by typing their title or keywords, such as switching the theme. See [Results and items](#results-and-items)                                             |
+| `handoffs`     | Places to send a query besides these docs, such as a general assistant. See [Handoffs](#handoffs)                                                                   |
+| `navigate`     | `(url, { event }) => void \| Promise`. Search closes once a returned promise resolves; rejection keeps it open. Defaults to `window.location.assign`                |
+| `siteUrl`      | The canonical origin, such as `https://example.com`, for copied links, chat page context, and answer links                                                          |
+| `history`      | Persists history. Without it, history lasts until the page reloads                                                                                                  |
+| `id`           | Scopes persisted history, for several instances on one origin                                                                                                       |
+| `owner`        | Element ref that scopes keyboard shortcuts and docked layout. Defaults to the document.                                                                             |
+| `shortcuts`    | `{ search, chat }`: keys that open search and toggle chat, or `false` to turn one off. See [Keyboard](#keyboard)                                                    |
+| `syncUrl`      | `true` for the browser history, or an adapter for routers that own it                                                                                               |
+| `preload`      | `false` loads search and chat only on open, or with `preloadSearch()` and `preloadChat()`                                                                           |
+| `searchOpen`   | Controls whether search is open, with `onSearchOpenChange`. See [Controlled state](#controlled-state)                                                               |
+| `query`        | Controls the search query, with `onQueryChange`                                                                                                                     |
+| `chatOpen`     | Controls whether chat is open, with `onChatOpenChange`                                                                                                              |
+| `slots`        | Components that replace parts of the interface                                                                                                                      |
+| `locale`       | The interface's language, from `docspot/locale` or your own. See [Languages and text](#languages-and-text)                                                          |
+| `messages`     | Text that replaces the locale's, such as `assistant`, the name of who answers                                                                                       |
+| `onEvent`      | Receives interaction events, for analytics                                                                                                                          |
 
 ### Results and items
 
@@ -784,8 +784,10 @@ With `history`, Docspot stores versioned, bounded records in `localStorage` unde
 | Record          | Contents                                                                        |
 | --------------- | ------------------------------------------------------------------------------- |
 | `recent-pages`  | The 5 most recently opened results                                              |
-| `conversations` | The 20 most recent conversations                                                |
+| `conversations` | The 20 most recent conversations, each with its last 50 questions and replies   |
 | `panel`         | Whether chat was open, its active conversation, the unsent draft, and its width |
+
+The active conversation keeps its full transcript until you switch conversations or reload. Saved and imported conversations keep the original title and the last 50 questions with their replies and tool calls. Each live conversation caches the five most recently used pages for context. Sections of the same page share one entry. Returning to an evicted page calls `loadPage` again.
 
 Invalid or outdated records are ignored. When storage is full, the oldest conversations are dropped; when it is unavailable, history lasts until the page reloads. Recent pages, saved conversation lists, draft text, and panel width update across tabs. Each tab keeps its active conversation and controls when its panel opens. Recent pages and conversations are cleared separately, and conversations can be deleted one by one.
 
@@ -797,12 +799,14 @@ A reload restores an open panel on screens at least 768 px wide. On smaller scre
 
 With `syncUrl`, the URL reflects search and accepts chat links:
 
-| Parameter | Effect                                                         |
-| --------- | -------------------------------------------------------------- |
-| `q`       | Opens search with the query, and follows typing once it pauses |
-| `prompt`  | Opens chat and sends the question                              |
-| `draft`   | Opens chat with the question in the composer                   |
-| `askPage` | Attaches a page to `prompt` or `draft`                         |
+| Parameter | Effect                                                                    |
+| --------- | ------------------------------------------------------------------------- |
+| `q`       | Opens search with the query, and follows typing once it pauses            |
+| `prompt`  | Opens chat and sends the question. A blank prompt opens an empty composer |
+| `draft`   | Opens chat with the question in the composer                              |
+| `askPage` | Requests a known page for `prompt` or `draft`                             |
+
+By default, `askPage` can attach only `context.page`, ignoring the section fragment. To support other pages, set `context.resolvePage` to look them up in your documentation index. Return `undefined` for unknown URLs. Docspot leaves those questions unattached and skips `loadPage`.
 
 Other parameters and the hash are kept. Back and Forward close and reopen search; after following a result, Back returns to search with its query. Chat parameters leave the URL once applied. Only configured capabilities read their parameters.
 

@@ -159,12 +159,13 @@ export type DocspotContextInput = {
   suggestions?: string[];
   /**
    * Describes pages referenced by URL, such as `askPage` links, normalizing
-   * their URL. Returning undefined ignores a page the site does not know.
+   * their URL. Without a resolver, links can only attach the current page.
+   * Return undefined for URLs outside the site's documentation.
    */
   resolvePage?: (url: string) => DocspotPage | undefined;
   /**
-   * Loads a page's content when a question uses it as context, once per
-   * page and conversation.
+   * Loads a page's content for a question. Each conversation caches the
+   * five most recently used pages, ignoring URL fragments.
    */
   loadPage?: DocspotLoadPage;
 };
