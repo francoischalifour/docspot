@@ -18,7 +18,7 @@ const cases = [
       'createContext',
       'useState',
       'docspot-search',
-      'QUESTION_START',
+      'difference between|best way',
       'autocomplete',
     ],
   },
