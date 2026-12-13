@@ -197,12 +197,11 @@ export function useChatController(
       if (current?.id !== request.conversation.id) {
         replaceSession(loaded, createSession(loaded, request.conversation));
         setPageContext({ follow: true });
-        if (request.draft !== undefined) setDraft(request.draft);
         emit({
           type: 'conversation.resume',
           conversationId: request.conversation.id,
         });
-      } else if (request.draft !== undefined) setDraft(request.draft);
+      }
       return;
     }
     const nextContext =

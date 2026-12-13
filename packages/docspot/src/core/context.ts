@@ -39,7 +39,7 @@ export type ChatRequest =
       page?: DocspotPage | null;
       source?: DocspotQuestionSource;
     }
-  | { action: 'resume'; conversation: StoredConversation; draft?: string }
+  | { action: 'resume'; conversation: StoredConversation }
   | { action: 'reset' };
 
 export type DocspotConfig = {
