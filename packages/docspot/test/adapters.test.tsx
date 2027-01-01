@@ -240,6 +240,26 @@ it('retries other hosts on server errors but not on client errors', async () => 
   expect(failing).toHaveLength(1);
 });
 
+it('tries the next host when one never answers', async () => {
+  // The first host's time runs out at once.
+  const timeout = vi.spyOn(AbortSignal, 'timeout');
+  timeout.mockImplementationOnce(() =>
+    AbortSignal.abort(new DOMException('Timed out', 'TimeoutError'))
+  );
+  const hosts: string[] = [];
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    hosts.push(new URL(url).host);
+    return new Promise((resolve, reject) => {
+      if (init.signal?.aborted) reject(init.signal.reason as Error);
+      else if (hosts.length > 1)
+        resolve(Response.json({ results: [{ hits }] }));
+    });
+  });
+  expect((await searchAlgolia('example')).results).toHaveLength(2);
+  expect(hosts).toEqual(['app-dsn.algolia.net', 'app-1.algolianet.com']);
+  timeout.mockRestore();
+});
+
 it('maps attached page content into the Algolia agent request', async () => {
   const requests: Array<{ url: string; headers: Headers; body: any }> = [];
   vi.stubGlobal(
