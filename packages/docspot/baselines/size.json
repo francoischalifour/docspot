@@ -6,30 +6,30 @@
     },
     "search": {
       "eager": 11838,
-      "lazy": 11945
+      "lazy": 11987
     },
     "chat": {
-      "eager": 12651,
-      "lazy": 19575
+      "eager": 12648,
+      "lazy": 19601
     },
     "search and chat": {
       "eager": 12910,
-      "lazy": 19558
+      "lazy": 19628
     },
     "docspot/algolia": {
       "eager": 2637,
       "lazy": 0
     },
     "docspot/algolia-chat": {
-      "eager": 855,
-      "lazy": 10713
+      "eager": 854,
+      "lazy": 10716
     },
     "docspot/minisearch": {
       "eager": 1272,
       "lazy": 0
     },
     "docspot/handoffs": {
-      "eager": 2137,
+      "eager": 2135,
       "lazy": 0
     },
     "docspot/locale, one locale": {
@@ -37,5 +37,5 @@
       "lazy": 0
     }
   },
-  "css": 9080
+  "css": 9172
 }
