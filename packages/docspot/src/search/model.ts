@@ -6,12 +6,7 @@ import type {
   HighlightedText,
 } from '@/types';
 import { isResult, recentItems } from '@/search/items';
-import {
-  COMBINING_MARKS,
-  segmentWords,
-  cachedRegExp,
-  escapeRegExp,
-} from '@/search/text';
+import { fold, getWords, cachedRegExp, escapeRegExp } from '@/search/text';
 
 /** Text whose characters fold to themselves, so offsets need no mapping. */
 const ASCII_ONLY = /^\p{ASCII}*$/u;
@@ -127,15 +122,6 @@ export function groupEntries(
   return sections;
 }
 
-/** Lowercase, without accents, so "Theme" finds "Thème" and the other way around. */
-function fold(text: string) {
-  return text.normalize('NFD').replace(COMBINING_MARKS, '').toLowerCase();
-}
-
-/** Words, folded, split where the language splits them. */
-const words = (text: string, language: string) =>
-  segmentWords(fold(text), language);
-
 /**
  * The items every word of the query starts a word of, in their title or
  * keywords, in the order given; none for an empty query.
@@ -145,11 +131,11 @@ export function matchItems(
   query: string,
   language: string
 ): DocspotItem[] {
-  const terms = words(query, language);
+  const terms = getWords(query, language);
   if (!terms.length) return [];
   return items.filter(item => {
     const known = [item.title, ...(item.keywords ?? [])].flatMap(text =>
-      words(text, language)
+      getWords(text, language)
     );
     return terms.every(term => known.some(word => word.startsWith(term)));
   });

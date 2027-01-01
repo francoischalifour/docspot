@@ -32,14 +32,7 @@ import {
   runSiteCode,
   useIdlePreload,
 } from '@/core/platform';
-import {
-  type PanelState,
-  type StoredConversation,
-  type TabState,
-  addConversation,
-  addDeleted,
-  defaultPanelState,
-} from '@/core/storage';
+import type { StoredConversation } from '@/core/storage';
 import type { TriggerRegistry } from '@/core/useTriggerRegistry';
 import { isSamePage, readChatLink, removeChatLink } from '@/core/url';
 
@@ -63,14 +56,16 @@ export function useChatController(
   const resolvePage = context?.resolvePage;
   const loadPage = context?.loadPage;
 
-  const panel = useSyncExternalStore(
+  const width = useSyncExternalStore(
     stores.panel.subscribe,
-    stores.panel.get,
-    () => defaultPanelState
+    () => stores.panel.get().width,
+    () => undefined
   );
-  const draft =
-    useSyncExternalStore(stores.tab.subscribe, stores.tab.get, () => null)
-      ?.draft ?? '';
+  const draft = useSyncExternalStore(
+    stores.tab.subscribe,
+    () => stores.tab.get().draft,
+    () => ''
+  );
   const runtime = chatLoader?.get();
   const [lifecycle, setLifecycle] = useState<ChatLifecycle>(closedChat);
   // Async results check the latest state, not the one they started with.
@@ -103,7 +98,7 @@ export function useChatController(
     if (wasShown !== isShown) {
       emit({ type: isShown ? 'chat.open' : 'chat.close' });
       // A full-screen panel would cover the page on the next visit.
-      updatePanel({ open: isShown && isChatBesidePage() });
+      stores.tab.update({ open: isShown && isChatBesidePage() });
     }
     return true;
   }
@@ -124,31 +119,6 @@ export function useChatController(
     return { page: known ? { ...page, ...known } : page };
   }
 
-  /** This tab's panel, or the last one used, in a new tab. */
-  function getTab(): TabState {
-    const { open, conversationId } = stores.panel.get();
-    return stores.tab.get() ?? { open, conversationId, draft: '' };
-  }
-
-  /** Updates this tab's panel, and how a new tab starts. */
-  function updatePanel(
-    change: Partial<Pick<PanelState, 'open' | 'conversationId'>>
-  ) {
-    stores.tab.set({ ...getTab(), ...change });
-    stores.panel.set(state => ({ ...state, ...change }));
-  }
-
-  function setDraft(draft: string) {
-    stores.tab.set({ ...getTab(), draft });
-  }
-
-  function saveConversation(conversation: StoredConversation) {
-    // Deleted in another tab, it stays deleted, and this tab leaves it.
-    stores.deletedConversations.refresh();
-    if (stores.deletedConversations.get().includes(conversation.id)) return;
-    stores.conversations.set(list => addConversation(list, conversation));
-  }
-
   function createSession(
     loaded: ChatRuntime,
     saved?: StoredConversation
@@ -156,7 +126,7 @@ export function useChatController(
     return loaded.createSession(saved, {
       loadPage,
       siteUrl,
-      onSave: saveConversation,
+      onSave: stores.conversations.save,
       onEvent: emit,
     });
   }
@@ -165,12 +135,12 @@ export function useChatController(
     if (sessionRef.current) loaded.stop(sessionRef.current);
     sessionRef.current = next;
     setSession(next);
-    updatePanel({ conversationId: next.id });
+    stores.tab.update({ conversationId: next.id });
     return next;
   }
 
   function findLastConversation() {
-    const id = getTab().conversationId;
+    const id = stores.tab.get().conversationId;
     return stores.conversations.get().find(item => item.id === id);
   }
 
@@ -216,10 +186,10 @@ export function useChatController(
     setPageContext(nextContext);
     const target = current ?? replaceSession(loaded, createSession(loaded));
     if (request.action === 'draft') {
-      setDraft(request.text);
+      stores.tab.setDraft(request.text);
       return;
     }
-    setDraft('');
+    stores.tab.setDraft('');
     void loaded.ask(
       target,
       request.text,
@@ -235,26 +205,18 @@ export function useChatController(
     emit({ type: 'conversation.new' });
   }
 
-  function deleteConversations(ids: string[]) {
-    stores.conversations.set(list =>
-      list.filter(item => !ids.includes(item.id))
-    );
-    stores.deletedConversations.set(deleted => addDeleted(deleted, ids));
-  }
-
   // Deleting the open conversation, here or in another tab, starts a new one.
   const leaveDeleted = useEffectEvent(() => {
     const current = sessionRef.current;
     const loaded = chatLoader?.get();
-    if (!current || !loaded) return;
-    if (!stores.deletedConversations.get().includes(current.id)) return;
+    if (!current || !loaded || !stores.conversations.isDeleted(current.id))
+      return;
     const hadFocus = document.activeElement?.closest('[data-docspot-chat]');
-    loaded.discard(current);
     startConversation(loaded);
     if (hadFocus) setFocusRequest(count => count + 1);
   });
   useEffect(
-    () => stores.deletedConversations.subscribe(() => leaveDeleted()),
+    () => stores.conversations.subscribeToDeletes(() => leaveDeleted()),
     [stores]
   );
 
@@ -395,7 +357,7 @@ export function useChatController(
   // A reload reopens the panel where it sits beside the page.
   const restorePanel = useEffectEvent(() => {
     const link = url && canChat ? readChatLink(url.read()) : null;
-    if (!link && getTab().open && isChatBesidePage())
+    if (!link && stores.tab.get().open && isChatBesidePage())
       requestChat(undefined, { focus: false });
   });
   useEffect(() => {
@@ -475,12 +437,12 @@ export function useChatController(
     runtime,
     session,
     draft,
-    setDraft,
+    setDraft: stores.tab.setDraft,
     contextPage: getContextPage(pageContext),
     removeContext: () => setPageContext({ page: undefined }),
     composerRef: attachComposer,
-    width: panel.width,
-    setWidth: width => stores.panel.set(state => ({ ...state, width })),
+    width,
+    setWidth: next => stores.panel.set(state => ({ ...state, width: next })),
     open(request, options) {
       if (!request && pendingIntent(lifecycleRef.current)) return;
       requestChat(request, options);
@@ -490,12 +452,12 @@ export function useChatController(
     getActiveConversation,
     deleteConversation(id) {
       emit({ type: 'conversation.delete', conversationId: id });
-      deleteConversations([id]);
+      stores.conversations.delete([id]);
     },
     clearConversations() {
       const active = getActiveConversation();
       emit({ type: 'conversation.clear' });
-      deleteConversations([
+      stores.conversations.delete([
         ...stores.conversations.get().map(item => item.id),
         ...(active ? [active.id] : []),
       ]);

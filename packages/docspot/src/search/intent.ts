@@ -1,5 +1,5 @@
 import type { DocspotQuestionWords, DocspotSearchLocale } from '@/types';
-import { COMBINING_MARKS, NON_WORD, segmentWords } from '@/search/text';
+import { NON_WORD, getWords } from '@/search/text';
 
 // English applies in every language: readers often search in English.
 // Other languages bring their words with their locale.
@@ -54,25 +54,20 @@ const CODE_LIKE = /[_(){}=<>`]|[a-z][A-Z]|\w\.\w/;
 const QUESTION_MARK = /[?？؟]$/;
 const INVERTED_QUESTION_MARK = /^¿/;
 
-/** Lowercase, without accents, as the word lists are written. */
-function fold(word: string) {
-  return word.normalize('NFD').replace(COMBINING_MARKS, '').toLowerCase();
-}
-
 /** The query's words, lowercase and without accents. */
-export function getWords(query: string, locale?: DocspotSearchLocale) {
-  return segmentWords(query, locale?.code ?? 'en').map(fold);
+export function getQueryWords(query: string, locale?: DocspotSearchLocale) {
+  return getWords(query, locale?.code ?? 'en');
 }
 
 /** Words that carry meaning, without question words and stop words. */
 export function countContentWords(query: string, locale?: DocspotSearchLocale) {
   const { stop } = getIntent(locale);
-  return getWords(query, locale).filter(word => !stop.has(word)).length;
+  return getQueryWords(query, locale).filter(word => !stop.has(word)).length;
 }
 
 function getQuestionScore(query: string, locale?: DocspotSearchLocale) {
   const text = query.trim();
-  const words = getWords(text, locale);
+  const words = getQueryWords(text, locale);
   if (words.length < 2 || CODE_LIKE.test(text)) return 0;
   const intent = getIntent(locale);
   const first = words[0]!;
@@ -133,7 +128,7 @@ export function shouldPrioritizeChat({
   locale?: DocspotSearchLocale;
 }) {
   if (namesPage(query, pageTitles) || hasCompleteMatch) return false;
-  const isLongQuery = getWords(query, locale).length >= 3;
+  const isLongQuery = getQueryWords(query, locale).length >= 3;
   return (
     isQuestion(query, locale) ||
     (!hasResults && isLongQuery) ||

@@ -34,16 +34,22 @@ export type DocspotQuestionMetadata = {
 
 export type Session = Chat<UIMessage>;
 
-const pendingResponses = new WeakMap<Session, Promise<void>>();
-const queuedQuestions = new WeakMap<Session, symbol>();
-const discardedSessions = new WeakSet<Session>();
-const sessionInfo = new WeakMap<
-  Session,
-  {
-    onEvent: (event: DocspotEvent) => void;
-    title?: string;
-  }
->();
+/** What Docspot keeps beside the AI SDK's own state. */
+type SessionState = {
+  onEvent: (event: DocspotEvent) => void;
+  title: string | undefined;
+  /** The answer in progress. */
+  pending?: Promise<void>;
+  /** The latest question, while it waits for the previous answer to stop. */
+  queued?: symbol;
+};
+
+const sessionStates = new WeakMap<Session, SessionState>();
+
+/** Every session comes from `createSession`, which sets its state. */
+function getState(chat: Session) {
+  return sessionStates.get(chat)!;
+}
 
 /** The page attached to the latest question, if any. */
 export function getQuestionPage(messages: UIMessage[]) {
@@ -64,7 +70,7 @@ export function toConversation(
   return {
     id: chat.id,
     // The original question can fall outside the saved history window.
-    title: sessionInfo.get(chat)?.title ?? getMessageText(firstQuestion),
+    title: getState(chat).title ?? getMessageText(firstQuestion),
     page: getQuestionPage(messages),
     messages: messages as StoredMessage[],
   };
@@ -167,7 +173,6 @@ export function createSession(
 ): Session {
   const id = saved?.id ?? generateId();
   function save() {
-    if (discardedSessions.has(chat)) return;
     const conversation = toConversation(chat);
     if (conversation) onSave(conversation);
   }
@@ -183,7 +188,6 @@ export function createSession(
     onError: error =>
       onEvent({ type: 'chat.error', conversationId: id, error }),
     onFinish: options => {
-      if (discardedSessions.has(chat)) return;
       // Older AI SDK 5 releases only report the message.
       const { message, isAbort, isError } = options as typeof options & {
         isAbort?: boolean;
@@ -209,14 +213,15 @@ export function createSession(
       else if (!isError) onEvent({ type: 'chat.answer', conversationId: id });
     },
   });
-  sessionInfo.set(chat, { onEvent, title: saved?.title });
+  sessionStates.set(chat, { onEvent, title: saved?.title });
   return chat;
 }
 
 function track(chat: Session, response: Promise<void>) {
-  pendingResponses.set(chat, response);
+  const state = getState(chat);
+  state.pending = response;
   function clear() {
-    if (pendingResponses.get(chat) === response) pendingResponses.delete(chat);
+    if (state.pending === response) state.pending = undefined;
   }
   void response.then(clear, clear);
   return response;
@@ -229,17 +234,18 @@ export async function ask(
   page: DocspotPage | undefined,
   source: DocspotQuestionSource
 ) {
-  queuedQuestions.delete(chat);
-  const pending = pendingResponses.get(chat);
+  const state = getState(chat);
+  const { pending } = state;
+  state.queued = undefined;
   // An answer that continues after a tool's output is not in `pending`.
   if (pending || chat.status === 'submitted' || chat.status === 'streaming') {
     // Only the newest replacement may start after the current answer stops.
     const questionId = Symbol();
-    queuedQuestions.set(chat, questionId);
+    state.queued = questionId;
     await chat.stop();
     await pending?.catch(() => {});
-    if (queuedQuestions.get(chat) !== questionId) return;
-    queuedQuestions.delete(chat);
+    if (state.queued !== questionId) return;
+    state.queued = undefined;
   }
   const text = question.trim();
   const attached = page && { url: page.url, title: page.title };
@@ -248,7 +254,7 @@ export async function ask(
     page: attached,
     askedAt: new Date().toISOString(),
   };
-  sessionInfo.get(chat)?.onEvent({
+  state.onEvent({
     type: 'chat.submit',
     conversationId: chat.id,
     question: text,
@@ -266,9 +272,7 @@ export async function ask(
 
 /** Retries the latest answer in place, with the page its question used. */
 export function retry(chat: Session) {
-  sessionInfo
-    .get(chat)
-    ?.onEvent({ type: 'chat.retry', conversationId: chat.id });
+  getState(chat).onEvent({ type: 'chat.retry', conversationId: chat.id });
   chat.clearError();
   return track(
     chat,
@@ -279,12 +283,6 @@ export function retry(chat: Session) {
 }
 
 export function stop(chat: Session) {
-  queuedQuestions.delete(chat);
+  getState(chat).queued = undefined;
   void chat.stop();
-}
-
-/** Stops a removed conversation without saving it again. */
-export function discard(chat: Session) {
-  discardedSessions.add(chat);
-  stop(chat);
 }

@@ -1282,3 +1282,23 @@ it('keeps focus on a link while the rest of the answer arrives', async () => {
     .toBeVisible();
   await expect.element(link).toHaveFocus();
 });
+
+it('reports the answer that deleting its conversation stops', async () => {
+  const onEvent = vi.fn();
+  const { chat, nextRequest } = createTestChat();
+  await render(<Docspot chat={chat} onEvent={onEvent} />);
+  await openChat();
+  await userEvent.keyboard('Alpha{Enter}');
+  const reply = await nextRequest();
+  reply.text('Partial');
+  await expect.element(answers().getByText('Partial')).toBeVisible();
+  await panel().getByRole('button', { name: 'Switch chat, Alpha' }).click();
+  await page.getByRole('menuitem', { name: 'Delete chat, Alpha' }).click();
+  await expect.element(answers().getByText('Partial')).not.toBeInTheDocument();
+  const [{ conversationId }] = onEvent.mock.calls
+    .map(([event]) => event)
+    .filter(event => event.type === 'conversation.delete');
+  await vi.waitFor(() =>
+    expect(onEvent).toHaveBeenCalledWith({ type: 'chat.stop', conversationId })
+  );
+});

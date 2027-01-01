@@ -37,7 +37,7 @@ export type PanelState = {
   width?: number;
 };
 
-export const defaultPanelState: PanelState = {
+const defaultPanelState: PanelState = {
   open: false,
   conversationId: null,
 };
@@ -52,8 +52,6 @@ export type TabState = {
 type Store<T> = {
   get: () => T;
   set: (update: T | ((current: T) => T)) => void;
-  /** Takes over what another tab wrote, without waiting for its event. */
-  refresh: () => void;
   subscribe: (listener: () => void) => () => void;
 };
 
@@ -86,7 +84,11 @@ function createStore<T>({
   fallback,
   parse,
   shrink,
-}: StoreOptions<T>): Store<T> & { onStorage: (event: StorageEvent) => void } {
+}: StoreOptions<T>): Store<T> & {
+  onStorage: (event: StorageEvent) => void;
+  /** Takes over what another tab wrote, without waiting for its event. */
+  refresh: () => void;
+} {
   const listeners = new Set<() => void>();
   let value = fallback;
   let loaded = false;
@@ -316,15 +318,31 @@ function parseTab(value: unknown): TabState | null {
   };
 }
 
+/** Saved conversations. One deleted in any tab is never saved again. */
+export type ConversationStore = Pick<
+  Store<StoredConversation[]>,
+  'get' | 'subscribe'
+> & {
+  save: (conversation: StoredConversation) => void;
+  delete: (ids: string[]) => void;
+  isDeleted: (id: string) => boolean;
+  subscribeToDeletes: (listener: () => void) => () => void;
+};
+
+/** This tab's panel. A new tab starts on the last one used, without a draft. */
+export type TabStore = {
+  get: () => TabState;
+  subscribe: (listener: () => void) => () => void;
+  update: (change: Partial<Omit<TabState, 'draft'>>) => void;
+  setDraft: (draft: string) => void;
+};
+
 export type DocspotStores = {
   sync: () => (() => void) | undefined;
   recentPages: Store<StoredPage[]>;
-  conversations: Store<StoredConversation[]>;
-  /** Conversations deleted in any tab, for one still open in another. */
-  deletedConversations: Store<string[]>;
+  conversations: ConversationStore;
   panel: Store<PanelState>;
-  /** Null until this tab uses chat. */
-  tab: Store<TabState | null>;
+  tab: TabStore;
 };
 
 export function createStores({
@@ -336,45 +354,80 @@ export function createStores({
 }): DocspotStores {
   const namespace = getNamespace(id);
   const key = (name: string) => (persist ? `${namespace}:${name}` : null);
-  const stores = {
-    recentPages: createStore({
-      key: key('recent-pages'),
-      fallback: [],
-      parse: parseRecentPages,
-    }),
-    conversations: createStore({
-      key: key('conversations'),
-      fallback: [],
-      parse: parseConversations,
-      shrink: conversations =>
-        conversations.length > 1 ? conversations.slice(0, -1) : null,
-    }),
-    panel: createStore({
-      key: key('panel'),
-      fallback: defaultPanelState,
-      parse: parsePanel,
-    }),
-    deletedConversations: createStore<string[]>({
-      key: key('deleted-conversations'),
-      fallback: [],
-      parse: value => (isStringArray(value) ? value : null),
-    }),
-    tab: createStore<TabState | null>({
-      key: key('tab'),
-      area: 'session',
-      fallback: null,
-      parse: parseTab,
-    }),
-  };
+  const recentPages = createStore({
+    key: key('recent-pages'),
+    fallback: [],
+    parse: parseRecentPages,
+  });
+  const conversations = createStore({
+    key: key('conversations'),
+    fallback: [],
+    parse: parseConversations,
+    shrink: saved => (saved.length > 1 ? saved.slice(0, -1) : null),
+  });
+  const deleted = createStore<string[]>({
+    key: key('deleted-conversations'),
+    fallback: [],
+    parse: value => (isStringArray(value) ? value : null),
+  });
+  const panel = createStore({
+    key: key('panel'),
+    fallback: defaultPanelState,
+    parse: parsePanel,
+  });
+  // Null until this tab uses chat.
+  const tab = createStore<TabState | null>({
+    key: key('tab'),
+    area: 'session',
+    fallback: null,
+    parse: parseTab,
+  });
+
+  function getTab(): TabState {
+    const { open, conversationId } = panel.get();
+    return tab.get() ?? { open, conversationId, draft: '' };
+  }
+
   return {
-    ...stores,
     sync() {
       if (!persist) return;
       function onStorage(event: StorageEvent) {
-        for (const store of Object.values(stores)) store.onStorage(event);
+        for (const store of [recentPages, conversations, deleted, panel, tab])
+          store.onStorage(event);
       }
       window.addEventListener('storage', onStorage);
       return () => window.removeEventListener('storage', onStorage);
+    },
+    recentPages,
+    conversations: {
+      get: conversations.get,
+      subscribe: conversations.subscribe,
+      save(conversation) {
+        // Another tab may have just deleted it.
+        deleted.refresh();
+        if (deleted.get().includes(conversation.id)) return;
+        conversations.set(saved => addConversation(saved, conversation));
+      },
+      delete(ids) {
+        conversations.set(saved =>
+          saved.filter(conversation => !ids.includes(conversation.id))
+        );
+        deleted.set(earlier =>
+          [...new Set([...ids, ...earlier])].slice(0, DELETED_LIMIT)
+        );
+      },
+      isDeleted: id => deleted.get().includes(id),
+      subscribeToDeletes: deleted.subscribe,
+    },
+    panel,
+    tab: {
+      get: getTab,
+      subscribe: tab.subscribe,
+      update(change) {
+        tab.set({ ...getTab(), ...change });
+        panel.set(last => ({ ...last, ...change }));
+      },
+      setDraft: draft => tab.set({ ...getTab(), draft }),
     },
   };
 }
@@ -385,11 +438,6 @@ export function addRecentPage(pages: StoredPage[], page: StoredPage) {
     0,
     RECENT_PAGE_LIMIT
   );
-}
-
-/** Remembers deleted conversations, the most recent first. */
-export function addDeleted(deleted: string[], ids: string[]) {
-  return [...new Set([...ids, ...deleted])].slice(0, DELETED_LIMIT);
 }
 
 /** Each question with the replies that follow it. */
@@ -430,7 +478,7 @@ function mergeTurns(messages: StoredMessage[], saved: StoredMessage[]) {
 }
 
 /** Saves a conversation at the front, merged with its earlier copy. */
-export function addConversation(
+function addConversation(
   conversations: StoredConversation[],
   conversation: StoredConversation
 ) {
