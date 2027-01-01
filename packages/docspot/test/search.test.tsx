@@ -1252,11 +1252,7 @@ it('searches once for composed text that Firefox reports twice', async () => {
   onSearchQueryChange.mockClear();
   const input = searchInput().element() as HTMLInputElement;
   // As the browser changes it, past React's own record of the value.
-  const setValue = Object.getOwnPropertyDescriptor(
-    HTMLInputElement.prototype,
-    'value'
-  )!.set!;
-  setValue.call(input, '検索');
+  input.setRangeText('検索');
   // Firefox ends the composition first, then reports the change.
   input.dispatchEvent(
     new CompositionEvent('compositionend', { bubbles: true })

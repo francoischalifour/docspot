@@ -50,6 +50,7 @@ jobs:
       - if: matrix.sdk
         run: bun check
       - run: bunx playwright install --with-deps ${{ matrix.browser }}
-      - run: bunx vitest run
+      # Firefox and WebKit lose some mouse events when files run side by side.
+      - run: bunx vitest run ${{ !matrix.sdk && '--no-file-parallelism' || '' }}
         env:
           TEST_BROWSER: ${{ matrix.browser }}

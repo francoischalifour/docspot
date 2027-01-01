@@ -13,7 +13,7 @@ import {
 } from '@/index';
 import { type DocspotToolProps, createChat } from '@/chat';
 import type { DocspotUrlAdapter } from '@/types';
-import { collectReportedErrors, wait } from '@test/fixtures';
+import { collectReportedErrors, settled, wait } from '@test/fixtures';
 import { createTestChat } from '@test/testing';
 
 const modifier = navigator.platform.includes('Mac') ? 'Meta' : 'Control';
@@ -721,7 +721,7 @@ it('keeps a later answer in place after jumping to the latest one', async () => 
   const second = answers().nth(1);
   await expect.element(second).toHaveTextContent('Short second');
   const top = () => Math.round(second.element().getBoundingClientRect().top);
-  const during = top();
+  const during = await settled(top);
   reply.text(' answer.');
   reply.end();
   await expect
@@ -845,17 +845,11 @@ it('stays where the reader scrolled while an answer streams, until they jump bac
       panel().element().getBoundingClientRect().top + 120
     )
   );
-  // The wheel can scroll over several frames.
-  let top: number;
-  await vi.waitFor(async () => {
-    top = answer.element().getBoundingClientRect().top;
-    await wait(50);
-    expect(answer.element().getBoundingClientRect().top).toBe(top);
-  });
+  const top = await settled(() => answer.element().getBoundingClientRect().top);
   paragraphs(6, 30);
   await expect.element(answer).toHaveTextContent('Paragraph 30');
   expect(
-    Math.abs(answer.element().getBoundingClientRect().top - top!)
+    Math.abs(answer.element().getBoundingClientRect().top - top)
   ).toBeLessThan(2);
 
   paragraphs(31, 59);

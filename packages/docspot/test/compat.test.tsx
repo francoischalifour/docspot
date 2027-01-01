@@ -85,12 +85,12 @@ it('strengthens secondary text when the reader asks for more contrast', async ()
   try {
     const usual = lightness();
     await commands.emulateMedia({ contrast: 'more' });
-    await vi.waitFor(() =>
-      expect(matchMedia('(prefers-contrast: more)').matches).toBe(true)
-    );
+    // Firefox applies an emulated contrast with the next change of viewport.
+    await page.viewport(1440, 899);
     // Closer to the light palette's near-black text.
     await vi.waitFor(() => expect(lightness()).toBeLessThan(usual));
   } finally {
+    await page.viewport(1440, 900);
     sample.remove();
   }
 });
