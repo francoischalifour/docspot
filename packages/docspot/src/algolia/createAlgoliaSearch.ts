@@ -2,7 +2,7 @@ import { createSearch } from '@/search/createSearch';
 import { parseHighlightedString, plain } from '@/search/model';
 import {
   countContentWords,
-  getWords,
+  getQueryWords,
   isQuestion,
   shouldPrioritizeChat,
 } from '@/search/intent';
@@ -173,7 +173,7 @@ export function createAlgoliaSearch({
   return createSearch(
     async ({ query, signal, locale }) => {
       const question = isQuestion(query, locale);
-      const isLongQuery = getWords(query, locale).length >= 3;
+      const isLongQuery = getQueryWords(query, locale).length >= 3;
       const { results } = await queryAlgolia(
         appId,
         apiKey,

@@ -18,33 +18,20 @@ import {
 } from 'react';
 
 import { type ChatRequest, useDocspotInternal } from '@/core/context';
-import {
-  hasModifierKey,
-  isCommandKey,
-  isExternalUrl,
-  runSiteCode,
-} from '@/core/platform';
+import { hasModifierKey, isCommandKey, isExternalUrl } from '@/core/platform';
 import { isCommandShortcut, matchesAny } from '@/core/shortcuts';
 import { addRecentPage } from '@/core/storage';
-import { getSuggestions } from '@/ui/getSuggestions';
 import { useScrollEdges } from '@/ui/useScrollEdges';
 import type { DocspotResult } from '@/types';
-import { isResult, recentItems } from '@/search/items';
 import {
-  type ItemSection,
   type SearchOption,
   getOptionUrl,
-  groupEntries,
-  highlightTerms,
-  matchItems,
   normalizeResponse,
-  plain,
   toStoredPage,
   type SelectOptions,
   keepsOpen,
 } from '@/search/model';
-
-const WHITESPACE = /\s+/;
+import { createSources, getAskLabel } from '@/search/sources';
 
 /** A group of options as listed, with what its header needs. */
 export type SearchGroupModel = {
@@ -90,9 +77,9 @@ export function useSearch() {
     status: 'idle',
   });
   // Autocomplete keeps its options for its lifetime; these read the latest.
-  const latest = useRef({ navigateItem, selectItem, chat, config, search });
+  const latest = useRef({ selectItem, chat, config, search });
   useLayoutEffect(() => {
-    latest.current = { navigateItem, selectItem, chat, config, search };
+    latest.current = { selectItem, chat, config, search };
   });
   // Stable, so result rows skip rendering when only the selection moves.
   const selectOption = useCallback(
@@ -128,10 +115,6 @@ export function useSearch() {
         ignoreCompositionEvents: true,
         shouldPanelOpen: () => true,
         onStateChange: ({ state: next }) => setState(next),
-        navigator: {
-          navigate: ({ itemUrl, item }) =>
-            latest.current.navigateItem(item, itemUrl),
-        },
         getSources({ query }) {
           abortRef.current?.abort();
           const controller = new AbortController();
@@ -157,32 +140,14 @@ export function useSearch() {
     query: string,
     controller: AbortController
   ): Promise<AutocompleteSource<SearchOption>[]> {
-    const { config, chat } = latest.current;
-    const { messages, canChat, stores } = config;
-    const toLocalUrl = (url: string) => config.toInternalUrl(url) ?? url;
+    const { config, chat, search } = latest.current;
     const trimmed = query.trim();
-    // Older versions stored handoffs, which belong on other sites.
-    const recentPages = trimmed
-      ? []
-      : stores.recentPages.get().filter(page => !isExternalUrl(page.url));
-    let sections: ItemSection[];
-    // The first section that sends the query elsewhere.
-    let handoffsStart = Infinity;
-    let results: DocspotResult[] = [];
-    let prioritizeChat = false;
-    const labels = {
-      result: trimmed
-        ? messages.search.documentation
-        : messages.search.suggested,
-      item: messages.search.actions,
-    };
+    let response = normalizeResponse([]);
     if (trimmed) {
-      // Items found by name come first: few, and named by what is typed.
-      const matched = matchItems(config.items, trimmed, config.language);
+      const { signal } = controller;
       try {
-        const { signal } = controller;
-        const response = normalizeResponse(
-          await (latest.current.search.takeEarlySearch(trimmed, signal) ??
+        response = normalizeResponse(
+          await (search.takeEarlySearch(trimmed, signal) ??
             config.search!({
               query: trimmed,
               signal,
@@ -190,151 +155,26 @@ export function useSearch() {
             }))
         );
         // A search that ignores the signal may still resolve.
-        if (controller.signal.aborted) return await supersede(controller);
-        results = response.results;
-        prioritizeChat = response.prioritizeChat;
+        if (signal.aborted) return await supersede(controller);
         setErrorQuery(current => (current === trimmed ? null : current));
         config.emit({
           type: 'search.results',
           query: trimmed,
-          count: results.length,
+          count: response.results.length,
         });
       } catch (error) {
-        if (controller.signal.aborted) return supersede(controller);
+        if (signal.aborted) return supersede(controller);
         setErrorQuery(trimmed);
         config.emit({ type: 'search.error', query: trimmed, error });
       }
-      const seen = { urls: new Set<string>(), itemIds: new Set<string>() };
-      sections = groupEntries(
-        [...matched, ...results],
-        labels,
-        seen,
-        toLocalUrl
-      );
-      handoffsStart = sections.length;
-      sections.push(
-        // Handoffs follow the results they can link to, which keep the
-        // provider's URLs for elsewhere.
-        ...groupEntries(
-          config.handoffs.flatMap(
-            handoff =>
-              runSiteCode(() => handoff({ query: trimmed, results })) ?? []
-          ),
-          { result: labels.result, item: messages.search.handoffs },
-          seen,
-          toLocalUrl
-        )
-      );
-    } else {
-      const recentUrls = new Set(recentPages.map(page => page.url));
-      const defaults = config.defaultItems;
-      sections = groupEntries(
-        defaults.includes(recentItems) ? defaults : [recentItems, ...defaults],
-        labels,
-        { urls: recentUrls, itemIds: new Set() },
-        toLocalUrl
-      );
     }
-    const select = ({ item }: { item: SearchOption }) =>
-      latest.current.selectItem(item);
-    const getSourceItemUrl = ({ item }: { item: SearchOption }) =>
-      getOptionUrl(item);
-    const terms = trimmed.split(WHITESPACE);
-    const resultSources = sections.flatMap(
-      (section, index): AutocompleteSource<SearchOption>[] => {
-        if (section.kind === 'recent')
-          return recentPages.length
-            ? [
-                {
-                  sourceId: 'recent',
-                  getItems: () =>
-                    recentPages.map((result): SearchOption => ({
-                      id: `recent:${result.url}`,
-                      kind: 'result',
-                      result,
-                      title: plain(result.title),
-                      recent: true,
-                      query: '',
-                      sourceLabel: messages.search.recent,
-                    })),
-                  getItemUrl: getSourceItemUrl,
-                  onSelect: select,
-                },
-              ]
-            : [];
-        return [
-          {
-            sourceId: `group-${index}`,
-            getItems: () =>
-              section.entries.map((entry): SearchOption =>
-                isResult(entry)
-                  ? {
-                      id: `result:${entry.url}`,
-                      kind: 'result',
-                      result: entry,
-                      title:
-                        entry.highlights?.title ??
-                        highlightTerms(entry.title, terms),
-                      recent: false,
-                      query: trimmed,
-                      sourceLabel: section.label,
-                    }
-                  : {
-                      id: `item:${entry.id}`,
-                      kind: 'item',
-                      item: entry,
-                      isHandoff: index >= handoffsStart,
-                      title: highlightTerms(entry.title, terms),
-                      query: trimmed,
-                      sourceLabel: section.label,
-                    }
-              ),
-            getItemUrl: getSourceItemUrl,
-            onSelect: select,
-          },
-        ];
-      }
-    );
-    if (!canChat) return resultSources;
-    const conversation = trimmed ? null : chat.getActiveConversation();
-    // With nothing else to list, the page's questions fill the list.
-    const suggestions =
-      trimmed || conversation || resultSources.length
-        ? []
-        : getSuggestions(config.currentPage, config.suggestions);
-    const askSource: AutocompleteSource<SearchOption> = {
-      sourceId: 'ask-ai',
-      getItems: () =>
-        suggestions.length
-          ? suggestions.map((prompt): SearchOption => ({
-              id: `ask-prompt:${prompt}`,
-              kind: 'ask',
-              title: prompt,
-              prompt,
-              query: '',
-              sourceLabel: messages.search.askAi,
-            }))
-          : [
-              {
-                id: 'ask-ai',
-                kind: 'ask',
-                title: conversation
-                  ? conversation.title
-                  : messages.search.askAi,
-                query: trimmed,
-                sourceLabel:
-                  trimmed && !config.slots.preview
-                    ? messages.search.askAbout(trimmed)
-                    : messages.search.askQuestion,
-                conversation: conversation ?? undefined,
-              },
-            ],
-      onSelect: select,
-    };
-    // With nothing found here, asking these docs comes before asking elsewhere.
-    return conversation || prioritizeChat || handoffsStart === 0
-      ? [askSource, ...resultSources]
-      : [...resultSources, askSource];
+    return createSources({
+      query: trimmed,
+      response,
+      config,
+      conversation: trimmed ? null : chat.getActiveConversation(),
+      onSelect: item => latest.current.selectItem(item),
+    });
   }
 
   const query = state.query.trim();
@@ -345,9 +185,7 @@ export function useSearch() {
       ...item,
       title: messages.askAi,
       query,
-      sourceLabel: config.slots.preview
-        ? messages.askQuestion
-        : messages.askAbout(query),
+      sourceLabel: getAskLabel(query, config),
       conversation: undefined,
       prompt: undefined,
     };
@@ -386,9 +224,9 @@ export function useSearch() {
   });
 
   /** What Enter does: opens the active option. */
-  function chooseActive() {
+  function chooseActive(options?: SelectOptions) {
     if (!activeItem) return;
-    selectItem(activeItem);
+    selectItem(activeItem, options);
     const url = getOptionUrl(activeItem);
     if (url) navigateItem(activeItem, url);
   }
@@ -678,37 +516,16 @@ export function useSearch() {
           event.preventDefault();
           return;
         }
-        // Autocomplete leaves ⌘ or Ctrl Enter to links; an action runs
-        // and search stays, as for a modified click.
-        if (
-          event.key === 'Enter' &&
-          keepsOpen(event) &&
-          canNavigate &&
-          activeItem.kind === 'item' &&
-          typeof activeItem.item.action === 'function'
-        ) {
+        if (event.key === 'Enter') {
+          const isModified = hasModifierKey(event.nativeEvent);
+          // Autocomplete opens links in a new tab or window.
+          if (canNavigate && isModified && getOptionUrl(activeItem)) {
+            inputProps.onKeyDown(event);
+            return;
+          }
           event.preventDefault();
-          selectItem(activeItem, { keepOpen: true });
-          return;
-        }
-        if (event.key === 'Enter' && !canNavigate) {
-          event.preventDefault();
-          if (!hasModifierKey(event.nativeEvent))
-            pendingEnterRef.current = query;
-          return;
-        }
-        if (
-          event.key === 'Enter' &&
-          activeItem?.kind === 'ask' &&
-          !activeItem.conversation &&
-          activeItem.query.trim()
-        ) {
-          event.preventDefault();
-          openChat({
-            action: 'submit',
-            text: activeItem.query,
-            source: 'search',
-          });
+          if (canNavigate) chooseActive({ keepOpen: keepsOpen(event) });
+          else if (!isModified) pendingEnterRef.current = query;
           return;
         }
         inputProps.onKeyDown(event);
