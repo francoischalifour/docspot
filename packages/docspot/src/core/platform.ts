@@ -76,6 +76,13 @@ export function isElementVisible(element: Element | null) {
   );
 }
 
+/** Focuses a field to continue its text where it ends. */
+export function focusAtEnd(field: HTMLInputElement | HTMLTextAreaElement) {
+  field.focus({ preventScroll: true });
+  const end = field.value.length;
+  field.setSelectionRange(end, end);
+}
+
 export function prefersReducedMotion() {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }

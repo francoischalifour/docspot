@@ -27,6 +27,7 @@ import {
 } from '@/core/context';
 import {
   type ModuleLoader,
+  focusAtEnd,
   isChatBesidePage,
   isElementVisible,
   runSiteCode,
@@ -468,11 +469,4 @@ export function useChatController(
     preload: () => preload?.(),
   };
   return { controller, requestChat, syncLinkFromUrl };
-}
-
-/** Focuses the composer to continue its draft where it ends. */
-function focusAtEnd(composer: HTMLTextAreaElement) {
-  composer.focus({ preventScroll: true });
-  const end = composer.value.length;
-  composer.setSelectionRange(end, end);
 }

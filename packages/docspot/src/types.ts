@@ -331,7 +331,8 @@ export type DocspotEvent =
       type: 'chat.submit';
       conversationId: string;
       question: string;
-      page?: string;
+      /** The attached page. */
+      pageUrl?: string;
       source: DocspotQuestionSource;
     }
   | { type: 'chat.answer'; conversationId: string }

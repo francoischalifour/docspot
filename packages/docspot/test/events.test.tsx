@@ -85,7 +85,7 @@ it('reports each step of a chat, naming its conversation', async () => {
     type: 'chat.submit',
     conversationId: expect.any(String),
     question: 'How do I start?',
-    page: '/install',
+    pageUrl: '/install',
     source: 'suggestion',
   });
   const { conversationId } = submitted as { conversationId: string };
@@ -128,7 +128,7 @@ it('reports each step of a chat, naming its conversation', async () => {
     type: 'chat.submit',
     conversationId: nextId,
     question: 'And then?',
-    page: '/install',
+    pageUrl: '/install',
     source: 'composer',
   });
   expect(stopped).toEqual({ type: 'chat.stop', conversationId: nextId });
@@ -209,13 +209,13 @@ it('reports where a question came from and the page it uses', async () => {
 
   const submitted = take().flatMap(event =>
     event.type === 'chat.submit'
-      ? [{ source: event.source, page: event.page }]
+      ? [{ source: event.source, pageUrl: event.pageUrl }]
       : []
   );
   expect(submitted).toEqual([
-    { source: 'url', page: '/install' },
-    { source: 'api', page: '/plugins' },
-    { source: 'search', page: '/install' },
+    { source: 'url', pageUrl: '/install' },
+    { source: 'api', pageUrl: '/plugins' },
+    { source: 'search', pageUrl: '/install' },
   ]);
   expect(requests.map(request => request.page?.url)).toEqual([
     `${location.origin}/install`,

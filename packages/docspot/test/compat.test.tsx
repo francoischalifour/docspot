@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
 
@@ -74,18 +74,23 @@ it('strengthens secondary text when the reader asks for more contrast', async ()
   const sample = document.createElement('p');
   sample.style.color = 'var(--docspot-muted)';
   document.body.append(sample);
-  const lightness = () =>
-    getComputedStyle(sample)
-      .color.match(/[\d.]+/g)!
-      .slice(0, 3)
-      .map(Number)
-      .reduce((sum, channel) => sum + channel, 0);
+  const canvas = document.createElement('canvas').getContext('2d')!;
+  // As painted, since browsers write mixed colors in other color spaces.
+  const lightness = () => {
+    canvas.fillStyle = getComputedStyle(sample).color;
+    canvas.fillRect(0, 0, 1, 1);
+    const [red, green, blue] = canvas.getImageData(0, 0, 1, 1).data;
+    return red! + green! + blue!;
+  };
   try {
     const usual = lightness();
     await commands.emulateMedia({ contrast: 'more' });
+    // Firefox applies an emulated contrast with the next change of viewport.
+    await page.viewport(1440, 899);
     // Closer to the light palette's near-black text.
-    expect(lightness()).toBeLessThan(usual);
+    await vi.waitFor(() => expect(lightness()).toBeLessThan(usual));
   } finally {
+    await page.viewport(1440, 900);
     sample.remove();
   }
 });

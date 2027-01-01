@@ -249,7 +249,7 @@ The methods keep their identity across renders, so they are safe in effect depen
 Search lists two things, kept apart:
 
 - **Results** are pages and sections of these docs, as a search provider returns them: plain data, drawn by slots. They join recent pages, and can be previewed, copied, or opened in a new tab.
-- **Items** are what the site offers besides its pages: something to do, such as switching the theme, or somewhere to go, such as another site. `action` says which: a URL opens, in a new tab when on another site; a function runs and closes search. Items stay out of recent pages.
+- **Items** are what the site offers besides its pages: something to do, such as switching the theme, or somewhere to go, such as another site. `action` says which: a URL opens, in a new tab when on another site; a function closes search, then runs, so it can focus part of the page or open a dialog. Items stay out of recent pages.
 
 ```ts
 type DocspotResult = {
@@ -845,7 +845,7 @@ syncUrl={{
 | `search.clearRecent`  | The reader clears recent pages           |                                                         |
 | `chat.open`           | Chat opens                               |                                                         |
 | `chat.close`          | Chat closes                              |                                                         |
-| `chat.submit`         | A question is sent                       | `conversationId`, `question`, `page`, `source`          |
+| `chat.submit`         | A question is sent                       | `conversationId`, `question`, `pageUrl`, `source`       |
 | `chat.answer`         | An answer completes                      | `conversationId`                                        |
 | `chat.error`          | An answer fails                          | `conversationId`, `error`                               |
 | `chat.stop`           | An answer is stopped                     | `conversationId`                                        |
@@ -855,7 +855,7 @@ syncUrl={{
 | `conversation.delete` | The reader deletes a conversation        | `conversationId`                                        |
 | `conversation.clear`  | The reader clears every conversation     |                                                         |
 
-`chat.submit`'s `page` is the attached page's URL, if any. Its `source` says where the question came from: `composer`, `suggestion`, `search`, `url`, or `api`, for `useDocspot()`.
+`chat.submit`'s `pageUrl` is the attached page's URL, if any. Its `source` says where the question came from: `composer`, `suggestion`, `search`, `url`, or `api`, for `useDocspot()`.
 
 ## Loading and server rendering
 

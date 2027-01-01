@@ -1,4 +1,4 @@
-import { onTestFinished, vi } from 'vitest';
+import { expect, onTestFinished, vi } from 'vitest';
 
 import type { DocspotResult } from '@/index';
 
@@ -55,4 +55,16 @@ export function collectReportedErrors() {
   report.mockImplementation(error => void errors.push(error));
   onTestFinished(() => report.mockRestore());
   return errors;
+}
+
+/** Waits until a position or size stops changing, and returns it. */
+export async function settled(measure: () => number) {
+  let value = measure();
+  await vi.waitFor(async () => {
+    const before = value;
+    await wait(100);
+    value = measure();
+    expect(value).toBe(before);
+  }, 5_000);
+  return value;
 }

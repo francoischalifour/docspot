@@ -258,7 +258,7 @@ export async function ask(
     type: 'chat.submit',
     conversationId: chat.id,
     question: text,
-    page: attached?.url,
+    pageUrl: attached?.url,
     source,
   });
   return track(

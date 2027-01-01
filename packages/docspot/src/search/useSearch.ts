@@ -16,9 +16,15 @@ import {
   useRef,
   useState,
 } from 'react';
+import { flushSync } from 'react-dom';
 
 import { type ChatRequest, useDocspotInternal } from '@/core/context';
-import { hasModifierKey, isCommandKey, isExternalUrl } from '@/core/platform';
+import {
+  focusAtEnd,
+  hasModifierKey,
+  isCommandKey,
+  isExternalUrl,
+} from '@/core/platform';
 import { isCommandShortcut, matchesAny } from '@/core/shortcuts';
 import { addRecentPage } from '@/core/storage';
 import { useScrollEdges } from '@/ui/useScrollEdges';
@@ -58,6 +64,8 @@ export function useSearch() {
     null
   );
   const formRef = useRef<HTMLFormElement>(null);
+  // The text a composition just ended with, until the next change.
+  const composedRef = useRef<string | null>(null);
   const {
     ref: listRef,
     bind: bindList,
@@ -209,6 +217,11 @@ export function useSearch() {
     : !hasError && pageItems.length > 0;
   const canNavigate = activeItem?.query === query;
   const inputProps = autocomplete.getInputProps({ inputElement });
+  // Safari puts the caret before a query search opens with, such as one
+  // typed while the dialog loaded.
+  useEffect(() => {
+    if (inputElement) focusAtEnd(inputElement);
+  }, [inputElement]);
 
   // Enter pressed before the query's results arrive chooses once they do,
   // unless the query changes first.
@@ -304,8 +317,8 @@ export function useSearch() {
         inputElement?.focus();
         return;
       }
-      // Closed first, so what the action opens, such as a dialog, takes the focus.
-      close();
+      // Off the page first, so the action can focus the page or open a dialog.
+      flushSync(close);
       chosen.action({ query });
     } else if (item.conversation)
       openChat({ action: 'resume', conversation: item.conversation });
@@ -478,6 +491,10 @@ export function useSearch() {
         : undefined,
       onFocus: () => autocomplete.setIsOpen(true),
       onChange: event => {
+        // Firefox reports composed text again once the composition ended.
+        const isRepeated = event.currentTarget.value === composedRef.current;
+        composedRef.current = null;
+        if (isRepeated) return;
         inputProps.onChange(event);
         if (!(
           'isComposing' in event.nativeEvent && event.nativeEvent.isComposing
@@ -485,6 +502,7 @@ export function useSearch() {
           search.setQuery(event.currentTarget.value);
       },
       onCompositionEnd: event => {
+        composedRef.current = event.currentTarget.value;
         inputProps.onCompositionEnd(event);
         search.setQuery(event.currentTarget.value);
       },

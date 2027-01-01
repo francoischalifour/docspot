@@ -1242,6 +1242,29 @@ it('leaves keys to an input method composing text', async () => {
   expect(navigate).toHaveBeenCalledTimes(1);
 });
 
+it('searches once for composed text that Firefox reports twice', async () => {
+  const search = vi.fn(() => results);
+  const onSearchQueryChange = vi.fn();
+  await render(
+    <Docspot search={search} onSearchQueryChange={onSearchQueryChange} />
+  );
+  await openSearch();
+  onSearchQueryChange.mockClear();
+  const input = searchInput().element() as HTMLInputElement;
+  // As the browser changes it, past React's own record of the value.
+  input.setRangeText('検索');
+  // Firefox ends the composition first, then reports the change.
+  input.dispatchEvent(
+    new CompositionEvent('compositionend', { bubbles: true })
+  );
+  input.dispatchEvent(new InputEvent('input', { bubbles: true }));
+  await expect.element(page.getByRole('option').first()).toBeVisible();
+  expect(search).toHaveBeenCalledTimes(1);
+  expect(onSearchQueryChange.mock.calls).toEqual([['検索']]);
+  await userEvent.keyboard('x');
+  await vi.waitFor(() => expect(search).toHaveBeenCalledTimes(2));
+});
+
 it('stays open when Escape closes something a preview opened', async () => {
   await render(
     <Docspot
@@ -1286,8 +1309,13 @@ it.each([{ saveData: true }, { effectiveType: 'slow-2g' }])(
         <Docspot.SearchDialog />
       </Docspot.Root>
     );
-    // Idle callbacks run in order, so Docspot's would have run by then.
-    await new Promise(resolve => requestIdleCallback(resolve));
+    // Callbacks run in order, so Docspot's would have run by then. Safari
+    // has no idle callbacks, so Docspot uses a timer there.
+    await new Promise<unknown>(resolve =>
+      'requestIdleCallback' in window
+        ? requestIdleCallback(resolve)
+        : setTimeout(resolve)
+    );
     expect(preload).not.toHaveBeenCalled();
     await userEvent.keyboard('/');
     await expect.element(searchInput()).toHaveFocus();

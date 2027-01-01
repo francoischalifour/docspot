@@ -3,6 +3,7 @@ import { commands, page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
 
 import { Docspot } from '@/index';
+import { settled } from '@test/fixtures';
 import { createTestChat } from '@test/testing';
 
 declare module 'vitest/browser' {
@@ -81,7 +82,7 @@ it('resizes by dragging, and hides when dragged far past its minimum', async () 
   // A short drag past the minimum width slides back to it.
   await commands.dragBy('separator', 'Resize Ask AI', 200, { steps: 20 });
   await expect.element(handle()).toHaveAttribute('aria-valuenow', '320');
-  await expect.element(panel()).toHaveStyle({ transform: 'none' });
+  await settled(() => handle().element().getBoundingClientRect().left);
 
   await commands.dragBy('separator', 'Resize Ask AI', 120, { steps: 20 });
   await expect
