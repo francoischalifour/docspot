@@ -1258,7 +1258,9 @@ it('searches once for composed text that Firefox reports twice', async () => {
   )!.set!;
   setValue.call(input, '検索');
   // Firefox ends the composition first, then reports the change.
-  input.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+  input.dispatchEvent(
+    new CompositionEvent('compositionend', { bubbles: true })
+  );
   input.dispatchEvent(new InputEvent('input', { bubbles: true }));
   await expect.element(page.getByRole('option').first()).toBeVisible();
   expect(search).toHaveBeenCalledTimes(1);

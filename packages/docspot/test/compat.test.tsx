@@ -74,15 +74,20 @@ it('strengthens secondary text when the reader asks for more contrast', async ()
   const sample = document.createElement('p');
   sample.style.color = 'var(--docspot-muted)';
   document.body.append(sample);
-  const lightness = () =>
-    getComputedStyle(sample)
-      .color.match(/[\d.]+/g)!
-      .slice(0, 3)
-      .map(Number)
-      .reduce((sum, channel) => sum + channel, 0);
+  const canvas = document.createElement('canvas').getContext('2d')!;
+  // As painted, since browsers write mixed colors in other color spaces.
+  const lightness = () => {
+    canvas.fillStyle = getComputedStyle(sample).color;
+    canvas.fillRect(0, 0, 1, 1);
+    const [red, green, blue] = canvas.getImageData(0, 0, 1, 1).data;
+    return red! + green! + blue!;
+  };
   try {
     const usual = lightness();
     await commands.emulateMedia({ contrast: 'more' });
+    await vi.waitFor(() =>
+      expect(matchMedia('(prefers-contrast: more)').matches).toBe(true)
+    );
     // Closer to the light palette's near-black text.
     await vi.waitFor(() => expect(lightness()).toBeLessThan(usual));
   } finally {
