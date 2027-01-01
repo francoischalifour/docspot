@@ -29,6 +29,7 @@ import {
   createModuleLoader,
   isChatBesidePage,
   isElementVisible,
+  runSiteCode,
   useIdlePreload,
 } from '@/core/platform';
 import {
@@ -119,7 +120,7 @@ export function useChatController(
   ): PageContext {
     if (!page) return { page: undefined };
     if (isSamePage(page, currentPage)) return { follow: true };
-    const known = resolvePage?.(page.url);
+    const known = runSiteCode(() => resolvePage?.(page.url));
     // Only the site can supply a page for an untrusted link.
     if (fromLink) return { page: known };
     return { page: known ? { ...page, ...known } : page };

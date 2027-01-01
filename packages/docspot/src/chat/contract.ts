@@ -30,7 +30,7 @@ export type ChatSessionOptions = {
   loadPage: DocspotLoadPage | undefined;
   /** Makes attached page URLs absolute for the request. */
   siteUrl: string | undefined;
-  /** Saves the conversation once an answer completes. */
+  /** Saves the conversation as a question is sent and its answer ends. */
   onSave: (conversation: StoredConversation) => void;
   onEvent: (event: DocspotEvent) => void;
 };

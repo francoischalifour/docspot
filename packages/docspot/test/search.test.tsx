@@ -11,7 +11,7 @@ import {
   useDocspot,
 } from '@/index';
 import { chatGptHandoff, claudeHandoff } from '@/handoffs';
-import { results, wait } from '@test/fixtures';
+import { collectReportedErrors, results, wait } from '@test/fixtures';
 import { createTestChat } from '@test/testing';
 
 const modifier = navigator.platform.includes('Mac') ? 'Meta' : 'Control';
@@ -1125,4 +1125,29 @@ it('does not let an old navigation close a reopened controlled search', async ()
   finish();
   await navigation;
   expect(props.onSearchOpenChange).not.toHaveBeenCalled();
+});
+
+it('lists results when a handoff, analytics, or preloading throws', async () => {
+  const errors = collectReportedErrors();
+  const fail = (message: string) => () => {
+    throw new Error(message);
+  };
+  await render(
+    <Docspot
+      search={createSearch(() => results, { preload: fail('preload') })}
+      handoffs={[fail('handoff'), chatGptHandoff()]}
+      onEvent={fail('analytics')}
+    />
+  );
+  await openSearch();
+  await userEvent.keyboard('http');
+  await expect
+    .element(page.getByRole('option', { name: /HTTP API/ }))
+    .toBeVisible();
+  await expect
+    .element(page.getByRole('option', { name: /ChatGPT/ }))
+    .toBeVisible();
+  expect(new Set(errors.map(error => (error as Error).message))).toEqual(
+    new Set(['preload', 'handoff', 'analytics'])
+  );
 });

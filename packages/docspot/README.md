@@ -242,7 +242,7 @@ The methods keep their identity across renders, so they are safe in effect depen
 | `slots`        | Components that replace parts of the interface                                                                                                                      |
 | `locale`       | The interface's language, from `docspot/locale` or your own. See [Languages and text](#languages-and-text)                                                          |
 | `messages`     | Text that replaces the locale's, such as `assistant`, the name of who answers                                                                                       |
-| `onEvent`      | Receives interaction events, for analytics                                                                                                                          |
+| `onEvent`      | Receives interaction events, for analytics. Errors it throws are reported as uncaught, without stopping Docspot                                                     |
 
 ### Results and items
 
@@ -330,7 +330,7 @@ import { recentItems } from 'docspot';
 
 ### Handoffs
 
-Handoffs send the query somewhere else, such as a general assistant. A handoff is a function that builds an item from the query and its results, `({ query, results }) => DocspotItem`, listed after the results once a query is typed. `docspot/handoffs` provides ChatGPT and Claude, with their icons and a preview of what they send:
+Handoffs send the query somewhere else, such as a general assistant. A handoff is a function that builds an item from the query and its results, `({ query, results }) => DocspotItem`, listed after the results once a query is typed. One that throws is left out, and its error is reported as uncaught. `docspot/handoffs` provides ChatGPT and Claude, with their icons and a preview of what they send:
 
 ```tsx
 import { chatGptHandoff, claudeHandoff } from 'docspot/handoffs';
@@ -367,7 +367,7 @@ const search = createAlgoliaSearch({
 
 Records can keep absolute URLs: results on `siteUrl` or the current origin open in place, and `navigate` receives their path, so preview deploys work too.
 
-It reads DocSearch-style records (`hierarchy.lvl0`…`lvl6`, `content`, `type`, `url`), groups results by their top-level section, keeps highlights and snippets (marked on whatever text `transformResult` returns), and lets chat lead when a question has no complete match. Requests go to the API over `fetch` as simple requests, without a CORS preflight, retrying other hosts on network and server errors. `preload` opens the connection.
+It reads DocSearch-style records (`hierarchy.lvl0`…`lvl6`, `content`, `type`, `url`), groups results by their top-level section, keeps highlights and snippets (marked on whatever text `transformResult` returns), and lets chat lead when a question has no complete match. Requests go to the API over `fetch` as simple requests, without a CORS preflight, trying the next host on network and server errors, or when one takes too long to answer. `preload` opens the connection.
 
 ### Algolia chat
 
@@ -789,7 +789,7 @@ With `history`, Docspot stores versioned, bounded records in `localStorage` unde
 
 The active conversation keeps its full transcript until you switch conversations or reload. Saved and imported conversations keep the original title and the last 50 questions with their replies and tool calls. Each live conversation caches the five most recently used pages for context. Sections of the same page share one entry. Returning to an evicted page calls `loadPage` again.
 
-Invalid or outdated records are ignored. When storage is full, the oldest conversations are dropped; when it is unavailable, history lasts until the page reloads. Recent pages, saved conversation lists, draft text, and panel width update across tabs. Each tab keeps its active conversation and controls when its panel opens. Recent pages and conversations are cleared separately, and conversations can be deleted one by one.
+Invalid or outdated records are ignored. When storage is full, the oldest conversations are dropped; when it is unavailable, history lasts until the page reloads. Recent pages, saved conversation lists, draft text, and panel width update across tabs. Each tab keeps its active conversation and controls when its panel opens. Questions asked in the same conversation from two tabs are all saved, in the order asked. A question is saved as it is sent, so after a reload that interrupts its answer, the reader can try again. Recent pages and conversations are cleared separately, and conversations can be deleted one by one.
 
 A reload restores an open panel on screens at least 768 px wide. On smaller screens it starts closed.
 

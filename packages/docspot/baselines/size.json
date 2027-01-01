@@ -1,35 +1,35 @@
 {
   "consumers": {
     "createDocspotUrl": {
-      "eager": 337,
+      "eager": 339,
       "lazy": 0
     },
     "search": {
-      "eager": 11463,
-      "lazy": 12064
+      "eager": 11723,
+      "lazy": 12050
     },
     "chat": {
-      "eager": 12237,
-      "lazy": 19568
+      "eager": 12523,
+      "lazy": 19680
     },
     "search and chat": {
-      "eager": 12519,
-      "lazy": 19571
+      "eager": 12786,
+      "lazy": 19684
     },
     "docspot/algolia": {
-      "eager": 2612,
+      "eager": 2637,
       "lazy": 0
     },
     "docspot/algolia-chat": {
-      "eager": 854,
-      "lazy": 10542
+      "eager": 853,
+      "lazy": 10691
     },
     "docspot/minisearch": {
       "eager": 1272,
       "lazy": 0
     },
     "docspot/handoffs": {
-      "eager": 2133,
+      "eager": 2135,
       "lazy": 0
     },
     "docspot/locale, one locale": {
@@ -37,5 +37,5 @@
       "lazy": 0
     }
   },
-  "css": 9076
+  "css": 9080
 }

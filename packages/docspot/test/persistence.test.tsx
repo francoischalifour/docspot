@@ -345,3 +345,110 @@ it('retains the last 50 questions with their replies without shortening the live
     .element(page.getByRole('button', { name: 'Switch chat, Question 0' }))
     .toBeVisible();
 });
+
+/** Writes a record as another tab does, which tells this one later or never. */
+function writeElsewhere(name: string, value: unknown) {
+  localStorage.setItem(
+    'docspot:' + name,
+    JSON.stringify({ version: 1, value })
+  );
+}
+
+function readSaved(name: string) {
+  return JSON.parse(localStorage.getItem('docspot:' + name)!).value;
+}
+
+it('keeps a question whose answer a reload interrupts, to retry', async () => {
+  const { chat, nextRequest } = createTestChat();
+  const view = <Docspot chat={chat} history />;
+  const screen = await render(view);
+  await page.getByRole('button', { name: 'Ask AI' }).first().click();
+  await userEvent.keyboard('Interrupted question{Enter}');
+  const reply = await nextRequest();
+  reply.text('Partial');
+  await expect.element(page.getByText('Partial')).toBeVisible();
+  // A reload runs no cleanup, so it finds only what is saved by now.
+  const saved = localStorage.getItem('docspot:conversations')!;
+  const panel = localStorage.getItem('docspot:panel')!;
+  await screen.unmount();
+  localStorage.setItem('docspot:conversations', saved);
+  localStorage.setItem('docspot:panel', panel);
+
+  await render(view);
+  const log = page.getByRole('log');
+  await expect.element(log.getByText('Interrupted question')).toBeVisible();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  const retried = await nextRequest();
+  expect(retried.request.question).toBe('Interrupted question');
+  retried.text('Complete answer');
+  retried.end();
+  await expect.element(log.getByText('Complete answer')).toBeVisible();
+});
+
+it('keeps the saved answer until its retry completes', async () => {
+  const { chat, nextRequest } = createTestChat();
+  await render(<Docspot chat={chat} history />);
+  await page.getByRole('button', { name: 'Ask AI' }).first().click();
+  await userEvent.keyboard('Question{Enter}');
+  const first = await nextRequest();
+  first.text('First answer');
+  first.end();
+  await page.getByRole('button', { name: 'Retry answer' }).click();
+  const second = await nextRequest();
+  expect(JSON.stringify(readSaved('conversations'))).toContain('First answer');
+  second.text('Second answer');
+  second.end();
+  await vi.waitFor(() => {
+    const saved = JSON.stringify(readSaved('conversations'));
+    expect(saved).toContain('Second answer');
+    expect(saved).not.toContain('First answer');
+  });
+});
+
+it('merges a conversation continued in two tabs, in the order asked', async () => {
+  const { chat } = createTestChat({
+    answer: ({ question }) => 'About ' + question,
+  });
+  await render(<Docspot chat={chat} history />);
+  await page.getByRole('button', { name: 'Ask AI' }).first().click();
+  await userEvent.keyboard('One{Enter}');
+  await expect.element(page.getByText('About One')).toBeVisible();
+  const [conversation, ...others] = readSaved('conversations');
+  const askedAt = new Date().toISOString();
+  await vi.waitFor(() => expect(new Date().toISOString() > askedAt).toBe(true));
+  const text = (text: string) => [{ type: 'text', text }];
+  writeElsewhere('conversations', [
+    {
+      ...conversation,
+      messages: [
+        ...conversation.messages,
+        { id: 'q', role: 'user', parts: text('Two'), metadata: { askedAt } },
+        { id: 'a', role: 'assistant', parts: text('About Two') },
+      ],
+    },
+    ...others,
+  ]);
+  await userEvent.keyboard('Three{Enter}');
+  await expect.element(page.getByText('About Three')).toBeVisible();
+  await vi.waitFor(() =>
+    expect(
+      readSaved('conversations')[0].messages.flatMap(
+        (message: { parts: Array<{ text?: string }> }) =>
+          message.parts.flatMap(part => part.text ?? [])
+      )
+    ).toEqual(['One', 'About One', 'Two', 'About Two', 'Three', 'About Three'])
+  );
+});
+
+it('adds to what another tab just saved, before hearing of it', async () => {
+  await render(<Docspot search={search} navigate={() => {}} history />);
+  await openSearch();
+  writeElsewhere('recent-pages', [
+    { url: '/docs/elsewhere', title: 'Visited elsewhere' },
+  ]);
+  await userEvent.fill(searchInput(), 'http api');
+  await page.getByRole('option', { name: /HTTP API/ }).click();
+  expect(
+    readSaved('recent-pages').map((saved: { title: string }) => saved.title)
+  ).toEqual(['HTTP API', 'Visited elsewhere']);
+});

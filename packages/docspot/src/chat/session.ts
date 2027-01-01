@@ -72,11 +72,34 @@ export function toConversation(
 
 const PAGE_CACHE_LIMIT = 5;
 
-/** Reuse the most recently attached pages within this conversation. */
+/**
+ * Settles with the promise, or rejects as soon as the signal aborts, so a
+ * site's `loadPage` or transport that ignores the signal can't hold an
+ * answer the reader stopped.
+ */
+function untilAborted<T>(promise: Promise<T>, signal: AbortSignal | undefined) {
+  if (!signal) return promise;
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(signal.reason as Error);
+    if (signal.aborted) abort();
+    signal.addEventListener('abort', abort);
+    void promise
+      .then(resolve, reject)
+      .then(() => signal.removeEventListener('abort', abort));
+  });
+}
+
+type SendOptions = Parameters<ChatTransport<UIMessage>['sendMessages']>[0];
+
+/**
+ * Adds the attached page's content to requests, reusing the most recently
+ * attached pages within this conversation.
+ */
 function withPageContent(
   transport: ChatTransport<UIMessage>,
   loadPage: DocspotLoadPage | undefined,
-  siteUrl: string | undefined
+  siteUrl: string | undefined,
+  onSend: (options: SendOptions) => void
 ): ChatTransport<UIMessage> {
   const contents = new Map<string, Promise<DocspotPageContent | null>>();
   function load(page: DocspotPage, signal: AbortSignal | undefined) {
@@ -87,11 +110,13 @@ function withPageContent(
       // Refresh insertion order so the oldest entry is least recently used.
       contents.delete(key);
     } else {
-      content = loadPage(page, {
+      const loading = loadPage(page, {
         signal: signal ?? new AbortController().signal,
       }).then(result =>
         typeof result === 'string' ? { content: result } : result
       );
+      // Stopped, it leaves the cache, so asking again loads the page again.
+      content = untilAborted(loading, signal);
       // An evicted request may fail after the page was loaded again.
       content.catch(() => {
         if (contents.get(key) === content) contents.delete(key);
@@ -102,30 +127,34 @@ function withPageContent(
     contents.set(key, content);
     return content;
   }
+  async function send(options: SendOptions) {
+    const body = { ...(options.body as Record<string, unknown>) };
+    const context = body[CONTEXT_FIELD] as DocspotRequestContext | undefined;
+    if (context?.page) {
+      const loaded = await load(context.page, options.abortSignal);
+      options.abortSignal?.throwIfAborted();
+      body[CONTEXT_FIELD] = {
+        ...context,
+        page: {
+          ...context.page,
+          url: new URL(
+            context.page.url,
+            siteUrl ??
+              (typeof location === 'undefined'
+                ? 'http://localhost'
+                : location.href)
+          ).href,
+          title: loaded?.title ?? context.page.title,
+          content: loaded?.content,
+        },
+      } satisfies DocspotRequestContext;
+    }
+    return transport.sendMessages({ ...options, body });
+  }
   return {
-    async sendMessages(options) {
-      const body = { ...(options.body as Record<string, unknown>) };
-      const context = body[CONTEXT_FIELD] as DocspotRequestContext | undefined;
-      if (context?.page) {
-        const loaded = await load(context.page, options.abortSignal);
-        options.abortSignal?.throwIfAborted();
-        body[CONTEXT_FIELD] = {
-          ...context,
-          page: {
-            ...context.page,
-            url: new URL(
-              context.page.url,
-              siteUrl ??
-                (typeof location === 'undefined'
-                  ? 'http://localhost'
-                  : location.href)
-            ).href,
-            title: loaded?.title ?? context.page.title,
-            content: loaded?.content,
-          },
-        } satisfies DocspotRequestContext;
-      }
-      return transport.sendMessages({ ...options, body });
+    sendMessages(options) {
+      onSend(options);
+      return untilAborted(send(options), options.abortSignal);
     },
     reconnectToStream: options => transport.reconnectToStream(options),
   };
@@ -137,10 +166,19 @@ export function createSession(
   { loadPage, siteUrl, onSave, onEvent }: ChatSessionOptions
 ): Session {
   const id = saved?.id ?? generateId();
+  function save() {
+    if (discardedSessions.has(chat)) return;
+    const conversation = toConversation(chat);
+    if (conversation) onSave(conversation);
+  }
   const chat = new Chat<UIMessage>({
     id,
     messages: saved?.messages as UIMessage[] | undefined,
-    transport: withPageContent(transport, loadPage, siteUrl),
+    transport: withPageContent(transport, loadPage, siteUrl, ({ trigger }) => {
+      // A reload before the answer completes finds the question, to retry.
+      // Retrying keeps the saved answer until the new one replaces it.
+      if (trigger !== 'regenerate-message') save();
+    }),
     sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
     onError: error =>
       onEvent({ type: 'chat.error', conversationId: id, error }),
@@ -165,8 +203,7 @@ export function createSession(
             }
           : candidate
       );
-      const conversation = toConversation(chat);
-      if (conversation) onSave(conversation);
+      save();
       if (isAbort) onEvent({ type: 'chat.stop', conversationId: id });
       else if (!isError) onEvent({ type: 'chat.answer', conversationId: id });
     },
@@ -193,12 +230,13 @@ export async function ask(
 ) {
   queuedQuestions.delete(chat);
   const pending = pendingResponses.get(chat);
-  if (pending) {
+  // An answer that continues after a tool's output is not in `pending`.
+  if (pending || chat.status === 'submitted' || chat.status === 'streaming') {
     // Only the newest replacement may start after the current answer stops.
     const questionId = Symbol();
     queuedQuestions.set(chat, questionId);
     await chat.stop();
-    await pending.catch(() => {});
+    await pending?.catch(() => {});
     if (queuedQuestions.get(chat) !== questionId) return;
     queuedQuestions.delete(chat);
   }

@@ -12,7 +12,7 @@ import {
 } from '@/index';
 import { type DocspotToolProps, createChat } from '@/chat';
 import type { DocspotUrlAdapter } from '@/types';
-import { wait } from '@test/fixtures';
+import { collectReportedErrors, wait } from '@test/fixtures';
 import { createTestChat } from '@test/testing';
 
 const modifier = navigator.platform.includes('Mac') ? 'Meta' : 'Control';
@@ -1160,4 +1160,80 @@ it('reuses recent pages and evicts old page content within a conversation', asyn
     await expect.element(answers().getByText('Answer ' + index)).toBeVisible();
   }
   expect(loaded).toEqual(['/a', '/b', '/c', '/d', '/e', '/f', '/b']);
+});
+
+it('opens a linked question without its page when the site fails to resolve it', async () => {
+  const errors = collectReportedErrors();
+  const { chat, requests } = createTestChat({ answer: () => 'Done.' });
+  history.replaceState(null, '', '/docs?prompt=Explain&askPage=http://[');
+  await render(
+    <Docspot
+      chat={chat}
+      syncUrl
+      context={{ resolvePage: url => ({ url: new URL(url).pathname }) }}
+    />
+  );
+  await expect.element(answers()).toHaveLength(1);
+  expect(requests[0]?.page).toBeUndefined();
+  expect(errors).toHaveLength(1);
+});
+
+it('stops an answer whose page is still loading, and asks again', async () => {
+  const { chat, requests } = createTestChat({ answer: () => 'Done.' });
+  // Like a plain fetch, it ignores the signal.
+  const loadPage = vi
+    .fn<DocspotLoadPage>(async () => 'Guide content')
+    .mockReturnValueOnce(new Promise(() => {}));
+  await render(<Docspot chat={chat} context={{ page: guide, loadPage }} />);
+  await openChat();
+  await userEvent.keyboard('First{Enter}');
+  await panel().getByRole('button', { name: 'Stop' }).click();
+  await expect
+    .element(panel().getByRole('button', { name: 'Try again' }))
+    .toBeVisible();
+  expect(requests).toHaveLength(0);
+  await panel().getByRole('button', { name: 'Try again' }).click();
+  await expect.element(answers().getByText('Done.')).toBeVisible();
+  expect(requests[0]?.page?.content).toBe('Guide content');
+});
+
+it('replaces an answer that continues after a tool the reader answered', async () => {
+  const { chat, nextRequest } = createTestChat({
+    tools: {
+      confirm: ({ addOutput }: DocspotToolProps<unknown, boolean>) => (
+        <button type="button" onClick={() => addOutput(true)}>
+          Confirm
+        </button>
+      ),
+    },
+  });
+  function Ask() {
+    const { submitQuestion } = useDocspot();
+    return (
+      <button type="button" onClick={() => submitQuestion('Second')}>
+        Ask second
+      </button>
+    );
+  }
+  await render(
+    <Docspot chat={chat}>
+      <Ask />
+    </Docspot>
+  );
+  await openChat();
+  await userEvent.keyboard('First{Enter}');
+  const first = await nextRequest();
+  first.tool('confirm', {});
+  first.end();
+  await expect
+    .element(panel().getByRole('button', { name: 'Copy answer' }))
+    .not.toBeInTheDocument();
+  await panel().getByRole('button', { name: 'Confirm' }).click();
+  const continued = await nextRequest();
+  await page.getByRole('button', { name: 'Ask second' }).click();
+  const second = await nextRequest();
+  expect(continued.request.signal?.aborted).toBe(true);
+  second.text('Second answer');
+  second.end();
+  await expect.element(answers().getByText('Second answer')).toBeVisible();
 });

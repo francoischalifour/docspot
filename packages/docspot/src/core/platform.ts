@@ -210,6 +210,19 @@ export function useTypedText(
   }, []);
 }
 
+/**
+ * Runs the site's own code where its failure must not stop Docspot. The
+ * error is reported as uncaught, so the site's monitoring still sees it.
+ */
+export function runSiteCode<T>(run: () => T): T | undefined {
+  try {
+    return run();
+  } catch (error) {
+    reportError(error);
+    return undefined;
+  }
+}
+
 /** Deduplicates a module import and remembers its result once loaded. */
 export function createModuleLoader<T>(load: () => Promise<T>) {
   let promise: Promise<T> | undefined;

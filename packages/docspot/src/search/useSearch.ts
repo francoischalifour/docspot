@@ -18,7 +18,12 @@ import {
 } from 'react';
 
 import { type ChatRequest, useDocspotInternal } from '@/core/context';
-import { hasModifierKey, isCommandKey, isExternalUrl } from '@/core/platform';
+import {
+  hasModifierKey,
+  isCommandKey,
+  isExternalUrl,
+  runSiteCode,
+} from '@/core/platform';
 import { isCommandShortcut, matchesAny } from '@/core/shortcuts';
 import { addRecentPage } from '@/core/storage';
 import { getSuggestions } from '@/ui/getSuggestions';
@@ -203,7 +208,10 @@ export function useSearch() {
         // Handoffs follow the results they can link to, which keep the
         // provider's URLs for elsewhere.
         ...groupEntries(
-          config.handoffs.map(handoff => handoff({ query: trimmed, results })),
+          config.handoffs.flatMap(
+            handoff =>
+              runSiteCode(() => handoff({ query: trimmed, results })) ?? []
+          ),
           { result: labels.result, item: messages.search.handoffs },
           seen,
           toLocalUrl

@@ -75,13 +75,13 @@ function createStore<T>({
   const listeners = new Set<() => void>();
   let value = fallback;
   let loaded = false;
+  // What storage last held, to notice another tab's changes. A write that
+  // fails leaves it, so memory keeps what storage couldn't.
+  let stored: string | null = null;
 
-  function read(): T {
-    const storage = key ? getStorage() : null;
-    if (!storage || !key) return fallback;
+  function parseRecord(raw: string | null): T {
+    if (raw === null) return fallback;
     try {
-      const raw = storage.getItem(key);
-      if (raw === null) return fallback;
       const record: unknown = JSON.parse(raw);
       if (
         !record ||
@@ -97,16 +97,30 @@ function createStore<T>({
     }
   }
 
+  /** Takes over what storage holds if it changed, and returns whether it did. */
+  function refresh() {
+    loaded = true;
+    const storage = key ? getStorage() : null;
+    if (!storage || !key) return false;
+    const current = storage.getItem(key);
+    if (current === stored) return false;
+    stored = current;
+    value = parseRecord(current);
+    return true;
+  }
+
   function write(next: T) {
     const storage = key ? getStorage() : null;
     if (!storage || !key) return;
     let candidate: T | null = next;
     while (candidate !== null) {
       try {
-        storage.setItem(
-          key,
-          JSON.stringify({ version: VERSION, value: candidate })
-        );
+        const serialized = JSON.stringify({
+          version: VERSION,
+          value: candidate,
+        });
+        storage.setItem(key, serialized);
+        stored = serialized;
         return;
       } catch {
         // Quota exceeded: keep the newest records that fit.
@@ -122,15 +136,11 @@ function createStore<T>({
   function onStorage(event: StorageEvent) {
     if (event.storageArea && event.storageArea !== getStorage()) return;
     if (event.key !== key && event.key !== null) return;
-    value = read();
-    notify();
+    if (refresh()) notify();
   }
 
   function get() {
-    if (!loaded && typeof window !== 'undefined') {
-      loaded = true;
-      value = read();
-    }
+    if (!loaded && typeof window !== 'undefined') refresh();
     return value;
   }
 
@@ -138,7 +148,9 @@ function createStore<T>({
     get,
     onStorage,
     set(update) {
-      const current = get();
+      // Another tab may have written since; its event can still be on its way.
+      refresh();
+      const current = value;
       const next =
         typeof update === 'function'
           ? (update as (current: T) => T)(current)
@@ -329,13 +341,54 @@ export function addRecentPage(pages: StoredPage[], page: StoredPage) {
   );
 }
 
-/** Saves a conversation at the front, replacing earlier copies of it. */
+/** Each question with the replies that follow it. */
+function splitTurns(messages: StoredMessage[]) {
+  const turns: StoredMessage[][] = [];
+  for (const message of messages) {
+    const turn = turns.at(-1);
+    if (message.role === 'user' || !turn) turns.push([message]);
+    else turn.push(message);
+  }
+  return turns;
+}
+
+function getAskedAt([question]: StoredMessage[]) {
+  const metadata = question?.metadata;
+  return isRecord(metadata) && isString(metadata.askedAt)
+    ? metadata.askedAt
+    : '';
+}
+
+/**
+ * The conversation with the questions another tab asked in it meanwhile,
+ * which only its saved copy has, in the order they were asked.
+ */
+function mergeTurns(messages: StoredMessage[], saved: StoredMessage[]) {
+  const ids = new Set(messages.map(message => message.id));
+  const added = splitTurns(saved).filter(
+    ([question]) => question?.role === 'user' && !ids.has(question.id)
+  );
+  if (!added.length) return messages;
+  const turns = splitTurns(messages);
+  for (const turn of added) {
+    const askedAt = getAskedAt(turn);
+    const next = turns.findIndex(other => getAskedAt(other) > askedAt);
+    turns.splice(next < 0 ? turns.length : next, 0, turn);
+  }
+  return turns.flat();
+}
+
+/** Saves a conversation at the front, merged with its earlier copy. */
 export function addConversation(
   conversations: StoredConversation[],
   conversation: StoredConversation
 ) {
+  const saved = conversations.find(item => item.id === conversation.id);
+  const messages = saved
+    ? mergeTurns(conversation.messages, saved.messages)
+    : conversation.messages;
   return [
-    { ...conversation, messages: recentMessages(conversation.messages) },
+    { ...conversation, messages: recentMessages(messages) },
     ...conversations.filter(item => item.id !== conversation.id),
   ].slice(0, CONVERSATION_LIMIT);
 }

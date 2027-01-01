@@ -17,7 +17,7 @@ import type {
   DocspotUrlAdapter,
 } from '@/types';
 import type { DocspotConfig } from '@/core/context';
-import { createModuleLoader } from '@/core/platform';
+import { createModuleLoader, runSiteCode } from '@/core/platform';
 import { resolveShortcuts } from '@/core/shortcuts';
 import { createStores } from '@/core/storage';
 import { browserUrlAdapter, stripHash } from '@/core/url';
@@ -107,7 +107,8 @@ export function useDocspotConfig(props: DocspotProps) {
     onEventRef.current = onEvent;
   });
   const [emit] = useState(
-    () => (event: DocspotEvent) => onEventRef.current?.(event)
+    () => (event: DocspotEvent) =>
+      runSiteCode(() => onEventRef.current?.(event))
   );
 
   // Read refs after the whole tree commits, including an enclosing owner.
