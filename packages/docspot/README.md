@@ -845,7 +845,7 @@ syncUrl={{
 | `search.clearRecent`  | The reader clears recent pages           |                                                         |
 | `chat.open`           | Chat opens                               |                                                         |
 | `chat.close`          | Chat closes                              |                                                         |
-| `chat.submit`         | A question is sent                       | `conversationId`, `question`, `page`, `source`          |
+| `chat.submit`         | A question is sent                       | `conversationId`, `question`, `pageUrl`, `source`       |
 | `chat.answer`         | An answer completes                      | `conversationId`                                        |
 | `chat.error`          | An answer fails                          | `conversationId`, `error`                               |
 | `chat.stop`           | An answer is stopped                     | `conversationId`                                        |
@@ -855,7 +855,7 @@ syncUrl={{
 | `conversation.delete` | The reader deletes a conversation        | `conversationId`                                        |
 | `conversation.clear`  | The reader clears every conversation     |                                                         |
 
-`chat.submit`'s `page` is the attached page's URL, if any. Its `source` says where the question came from: `composer`, `suggestion`, `search`, `url`, or `api`, for `useDocspot()`.
+`chat.submit`'s `pageUrl` is the attached page's URL, if any. Its `source` says where the question came from: `composer`, `suggestion`, `search`, `url`, or `api`, for `useDocspot()`.
 
 ## Loading and server rendering
 
