@@ -1964,6 +1964,19 @@
   cursor: pointer;
 }
 
+/* Easier to touch than it looks, without a taller composer. */
+@media (pointer: coarse) {
+  .docspot-context-chip-remove {
+    position: relative;
+  }
+
+  .docspot-context-chip-remove::after {
+    content: '';
+    position: absolute;
+    inset: -0.5rem;
+  }
+}
+
 .docspot-context-chip-remove:hover {
   background: var(--docspot-accent-active);
   color: var(--docspot-foreground);
