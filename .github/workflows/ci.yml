@@ -16,3 +16,40 @@ concurrency:
 jobs:
   checks:
     uses: ./.github/workflows/checks.yml
+
+  # What the package promises beyond the versions this repository installs.
+  compatibility:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Firefox, browser: firefox }
+          - { name: Safari (WebKit), browser: webkit }
+          - { name: AI SDK 6, browser: chromium, sdk: ai@6 @ai-sdk/react@3 }
+          - { name: AI SDK 7, browser: chromium, sdk: ai@7 @ai-sdk/react@4 }
+    defaults:
+      run:
+        working-directory: packages/docspot
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      - name: Install the other AI SDK
+        if: matrix.sdk
+        run: bun add --dev ${{ matrix.sdk }}
+      - if: matrix.sdk
+        run: bun check
+      - run: bunx playwright install --with-deps ${{ matrix.browser }}
+      - run: bunx vitest run
+        env:
+          TEST_BROWSER: ${{ matrix.browser }}

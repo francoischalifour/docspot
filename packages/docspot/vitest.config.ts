@@ -35,7 +35,10 @@ export default defineConfig({
       enabled: true,
       provider: playwright(),
       headless: true,
-      instances: [{ browser: 'chromium' }],
+      // CI also runs the other browsers the README promises.
+      instances: [
+        { browser: (process.env.TEST_BROWSER ?? 'chromium') as 'chromium' },
+      ],
       viewport: { width: 1440, height: 900 },
       commands: {
         /**
