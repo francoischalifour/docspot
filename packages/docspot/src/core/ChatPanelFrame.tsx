@@ -108,7 +108,12 @@ export function ChatPanelFrame({ dock = 'fixed', ...props }: ChatPanelProps) {
       );
     }
   });
-  useEffect(() => finishGesture(), [gesture.status]);
+  // Keyed by the gesture, as another can end before the last one renders idle.
+  const ending =
+    gesture.status === 'settling' || gesture.status === 'hiding'
+      ? gesture
+      : null;
+  useEffect(() => finishGesture(), [ending]);
 
   // Pages beside the docked panel read these to make room for it.
   useLayoutEffect(() => {
