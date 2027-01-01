@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.6.0](https://github.com/francoischalifour/docspot/compare/0.5.0...0.6.0) (2027-01-01)
+
+
+### ⚠ BREAKING CHANGES
+
+* read `pageUrl` instead of `page` from the `chat.submit` event.
+* rename the `query` prop to `searchQuery` and `onQueryChange` to `onSearchQueryChange`.
+
+### Features
+
+* let `loadPage` and the `transport` function return without a promise ([349c7e6](https://github.com/francoischalifour/docspot/commit/349c7e614d0fcb85572f8da6846da382cb0e1241))
+* name the conversation in the `conversation.new` event ([349c7e6](https://github.com/francoischalifour/docspot/commit/349c7e614d0fcb85572f8da6846da382cb0e1241))
+* rename `page` to `pageUrl` in the `chat.submit` event ([6e088ac](https://github.com/francoischalifour/docspot/commit/6e088ac6d72516106b9962deab4b3460950dd947))
+* rename `query` and `onQueryChange` to `searchQuery` and `onSearchQueryChange` ([349c7e6](https://github.com/francoischalifour/docspot/commit/349c7e614d0fcb85572f8da6846da382cb0e1241))
+
+
+### Bug Fixes
+
+* cancel stale search and chat requests and bound saved history ([#41](https://github.com/francoischalifour/docspot/issues/41)) ([ef35a6a](https://github.com/francoischalifour/docspot/commit/ef35a6aac37cba8b7520727cd4525d34e72bb387))
+* find Chinese words in Firefox ([6e088ac](https://github.com/francoischalifour/docspot/commit/6e088ac6d72516106b9962deab4b3460950dd947))
+* keep chats through reloads and across tabs, and recover from failed search and loading ([#45](https://github.com/francoischalifour/docspot/issues/45)) ([1404d08](https://github.com/francoischalifour/docspot/commit/1404d0876d56f28d5a7ff68b1111def636ef9d9f))
+* keep text typed while search loads in order in Safari ([6e088ac](https://github.com/francoischalifour/docspot/commit/6e088ac6d72516106b9962deab4b3460950dd947))
+* keep the send button at the end of the composer with a site's tooltips ([#39](https://github.com/francoischalifour/docspot/issues/39)) ([f8c2450](https://github.com/francoischalifour/docspot/commit/f8c2450f01c198bda04d085c33f2874d5733d25e))
+* let an item's action focus the page ([6e088ac](https://github.com/francoischalifour/docspot/commit/6e088ac6d72516106b9962deab4b3460950dd947))
+* search once for composed text in Firefox ([6e088ac](https://github.com/francoischalifour/docspot/commit/6e088ac6d72516106b9962deab4b3460950dd947))
+* show the preview skeleton before the first preview loads ([#37](https://github.com/francoischalifour/docspot/issues/37)) ([faeb948](https://github.com/francoischalifour/docspot/commit/faeb948a9a1b8a6b0cde92f7a329ecfdbec5a280))
+
 ## [0.5.0](https://github.com/francoischalifour/docspot/compare/0.4.0...0.5.0) (2026-11-24)
 
 
