@@ -43,13 +43,13 @@ type EarlySearch = {
 
 type SearchStateProps = Pick<
   DocspotProps,
-  'searchOpen' | 'onSearchOpenChange' | 'query' | 'onQueryChange'
+  'searchOpen' | 'onSearchOpenChange' | 'searchQuery' | 'onSearchQueryChange'
 >;
 
 /**
  * Search's open state and query, kept in step with the URL. Both can be
  * controlled: requests go through `onSearchOpenChange` and
- * `onQueryChange`, and what happens follows the props.
+ * `onSearchQueryChange`, and what happens follows the props.
  */
 export function useSearchController(
   props: SearchStateProps,
@@ -64,7 +64,7 @@ export function useSearchController(
     version: 0,
   });
   const isOpen = props.searchOpen ?? state.isOpen;
-  const query = props.query ?? state.query;
+  const query = props.searchQuery ?? state.query;
   const wasOpenRef = useRef(isOpen);
   const isOpenRef = useRef(isOpen);
   isOpenRef.current = isOpen;
@@ -170,9 +170,9 @@ export function useSearchController(
 
   /** Sets the query from outside typing, so the input shows it. */
   function replaceQuery(next: string) {
-    if (props.query === undefined)
+    if (props.searchQuery === undefined)
       setState(current => ({ ...current, query: next }));
-    if (next !== queryRef.current) props.onQueryChange?.(next);
+    if (next !== queryRef.current) props.onSearchQueryChange?.(next);
   }
 
   function prepareSearch() {
@@ -245,9 +245,9 @@ export function useSearchController(
 
   function setQuery(next: string) {
     typedQueryRef.current = next;
-    if (props.query === undefined)
+    if (props.searchQuery === undefined)
       setState(current => ({ ...current, query: next }));
-    props.onQueryChange?.(next);
+    props.onSearchQueryChange?.(next);
     clearTimeout(queryWriteRef.current);
     if (!url) return;
     queryWriteRef.current = setTimeout(() => {

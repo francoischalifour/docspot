@@ -175,6 +175,25 @@ it('fires a character shortcut only outside fields', async () => {
   await expect.element(panel()).toBeVisible();
 });
 
+it('leaves characters typed in a site’s rich text editor alone', async () => {
+  await render(
+    <>
+      <Docspot search={() => results} />
+      <div
+        contentEditable
+        suppressContentEditableWarning
+        role="textbox"
+        aria-label="Notes"
+      />
+    </>
+  );
+  const notes = page.getByRole('textbox', { name: 'Notes' });
+  await notes.click();
+  await userEvent.keyboard('and/or');
+  await expect.element(notes).toHaveTextContent('and/or');
+  expect(page.getByRole('dialog').query()).toBeNull();
+});
+
 it('warms search on a modifier only when one of its shortcuts holds it', async () => {
   const preload = vi.fn();
   const search = createSearch(() => results, { preload });

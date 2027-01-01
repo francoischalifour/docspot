@@ -237,7 +237,7 @@ The methods keep their identity across renders, so they are safe in effect depen
 | `syncUrl`      | `true` for the browser history, or an adapter for routers that own it                                                                                               |
 | `preload`      | `false` loads search and chat only on open, or with `preloadSearch()` and `preloadChat()`                                                                           |
 | `searchOpen`   | Controls whether search is open, with `onSearchOpenChange`. See [Controlled state](#controlled-state)                                                               |
-| `query`        | Controls the search query, with `onQueryChange`                                                                                                                     |
+| `searchQuery`  | Controls the search query, with `onSearchQueryChange`                                                                                                               |
 | `chatOpen`     | Controls whether chat is open, with `onChatOpenChange`                                                                                                              |
 | `slots`        | Components that replace parts of the interface                                                                                                                      |
 | `locale`       | The interface's language, from `docspot/locale` or your own. See [Languages and text](#languages-and-text)                                                          |
@@ -333,10 +333,11 @@ import { recentItems } from 'docspot';
 Handoffs send the query somewhere else, such as a general assistant. A handoff is a function that builds an item from the query and its results, `({ query, results }) => DocspotItem`, listed after the results once a query is typed. One that throws is left out, and its error is reported as uncaught. `docspot/handoffs` provides ChatGPT and Claude, with their icons and a preview of what they send:
 
 ```tsx
+import type { DocspotHandoffContext } from 'docspot';
 import { chatGptHandoff, claudeHandoff } from 'docspot/handoffs';
 
 // The assistant reads the best result to answer.
-const prompt = ({ query, results }) =>
+const prompt = ({ query, results }: DocspotHandoffContext) =>
   results[0]
     ? `${query}\n\nRead ${new URL(results[0].url, location.href)} and answer`
     : query;
@@ -762,8 +763,8 @@ const [query, setQuery] = useState('');
   search={search}
   searchOpen={searchOpen}
   onSearchOpenChange={setSearchOpen}
-  query={query}
-  onQueryChange={setQuery}
+  searchQuery={query}
+  onSearchQueryChange={setQuery}
 />;
 ```
 
@@ -832,7 +833,29 @@ syncUrl={{
 
 ## Events
 
-`onEvent` receives `search.open`, `search.close`, `search.results`, `search.select` (with the chosen `result` or `item`), `search.error`, `search.clearRecent`, `chat.open`, `chat.close`, `chat.submit`, `chat.answer`, `chat.error`, `chat.stop`, `chat.retry`, `conversation.new`, `conversation.resume`, `conversation.delete`, and `conversation.clear`.
+`onEvent` receives an event, typed as `DocspotEvent`, for each of these:
+
+| Event                 | When                                     | Carries                                                 |
+| --------------------- | ---------------------------------------- | ------------------------------------------------------- |
+| `search.open`         | Search opens                             |                                                         |
+| `search.close`        | Search closes                            |                                                         |
+| `search.results`      | Results arrive for a query               | `query`, `count`                                        |
+| `search.select`       | A result or item is chosen               | `query`, `position`, from 0, and the `result` or `item` |
+| `search.error`        | A search fails                           | `query`, `error`                                        |
+| `search.clearRecent`  | The reader clears recent pages           |                                                         |
+| `chat.open`           | Chat opens                               |                                                         |
+| `chat.close`          | Chat closes                              |                                                         |
+| `chat.submit`         | A question is sent                       | `conversationId`, `question`, `page`, `source`          |
+| `chat.answer`         | An answer completes                      | `conversationId`                                        |
+| `chat.error`          | An answer fails                          | `conversationId`, `error`                               |
+| `chat.stop`           | An answer is stopped                     | `conversationId`                                        |
+| `chat.retry`          | The reader retries an answer             | `conversationId`                                        |
+| `conversation.new`    | A new conversation replaces the open one | `conversationId`                                        |
+| `conversation.resume` | A saved conversation opens               | `conversationId`                                        |
+| `conversation.delete` | The reader deletes a conversation        | `conversationId`                                        |
+| `conversation.clear`  | The reader clears every conversation     |                                                         |
+
+`chat.submit`'s `page` is the attached page's URL, if any. Its `source` says where the question came from: `composer`, `suggestion`, `search`, `url`, or `api`, for `useDocspot()`.
 
 ## Loading and server rendering
 

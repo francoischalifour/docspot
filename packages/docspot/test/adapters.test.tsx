@@ -1,13 +1,18 @@
-import { createUIMessageStream, createUIMessageStreamResponse } from 'ai';
+import {
+  type UIMessage,
+  createUIMessageStream,
+  createUIMessageStreamResponse,
+} from 'ai';
 import MiniSearch from 'minisearch';
 import { afterEach, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
 
-import { Docspot, createDocspotUrl } from '@/index';
+import { Docspot, createDocspotUrl, isQuestion } from '@/index';
 import { createAlgoliaSearch } from '@/algolia';
 import { createAlgoliaChat } from '@/algolia-chat';
 import { type MiniSearchHit, createMiniSearchSearch } from '@/minisearch';
+import { wait } from '@test/fixtures';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -558,4 +563,156 @@ it('builds links that open search or chat, keeping other parameters', () => {
     '//docs.example/guide?q=x'
   );
   expect(createDocspotUrl('guide', { query: 'x' })).toBe('guide?q=x');
+});
+
+it('asks each Algolia index with its own parameters and limit', async () => {
+  const requests = stubAlgolia([]);
+  const search = createAlgoliaSearch({
+    appId: 'APP',
+    apiKey: 'KEY',
+    indices: [
+      'Docs',
+      { indexName: 'Blog', params: { facetFilters: ['lang:en'] } },
+    ],
+    hitsPerPage: 3,
+  });
+  await search({
+    query: 'example',
+    signal: new AbortController().signal,
+    locale,
+  });
+  const [docs, blog] = requests[0]!.body.requests;
+  expect(docs).toMatchObject({ indexName: 'Docs', hitsPerPage: 3 });
+  expect(docs).not.toHaveProperty('facetFilters');
+  expect(blog).toMatchObject({
+    indexName: 'Blog',
+    hitsPerPage: 3,
+    facetFilters: ['lang:en'],
+  });
+});
+
+it('lists at most `maxPerGroup` Algolia results per group', async () => {
+  stubAlgolia([]);
+  const search = createAlgoliaSearch({
+    appId: 'APP',
+    apiKey: 'KEY',
+    indices: ['Docs'],
+    maxPerGroup: 1,
+  });
+  const response = await search({
+    query: 'example',
+    signal: new AbortController().signal,
+    locale,
+  });
+  const found = Array.isArray(response) ? response : response.results;
+  expect(found.map(result => result.group)).toEqual(['Lakehouse', 'Elsewhere']);
+});
+
+it('stops asking Algolia hosts once the query changes', async () => {
+  const controller = new AbortController();
+  const fetch = vi.fn(async (_url: string) => {
+    controller.abort();
+    throw controller.signal.reason;
+  });
+  vi.stubGlobal('fetch', fetch);
+  await expect(
+    algolia({ query: 'example', signal: controller.signal, locale })
+  ).rejects.toThrow();
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it('sends the Algolia agent the page with the latest question only, within its limit', async () => {
+  const bodies: Array<{ messages: UIMessage[] }> = [];
+  let write!: (text: string) => void;
+  let end!: () => void;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(init.body as string));
+      const stream = createUIMessageStream({
+        execute: ({ writer }) =>
+          new Promise<void>(resolve => {
+            writer.write({ type: 'start' });
+            writer.write({ type: 'start-step' });
+            writer.write({ type: 'text-start', id: 't' });
+            write = delta =>
+              writer.write({ type: 'text-delta', id: 't', delta });
+            end = () => {
+              writer.write({ type: 'text-end', id: 't' });
+              writer.write({ type: 'finish-step' });
+              writer.write({ type: 'finish' });
+              resolve();
+            };
+          }),
+      });
+      return createUIMessageStreamResponse({ stream });
+    })
+  );
+  const chat = createAlgoliaChat({
+    appId: 'APP',
+    apiKey: 'KEY',
+    agentId: 'agent',
+    indices: ['Docs_markdown'],
+    contextLimit: 9,
+  });
+  await render(
+    <Docspot
+      chat={chat}
+      context={{ page: { url: '/options' }, loadPage: () => '# Options, all' }}
+    />
+  );
+  await page.getByRole('button', { name: 'Ask AI' }).first().click();
+  const panel = page.getByRole('complementary', { name: 'Ask AI' });
+  await expect.element(panel.getByRole('textbox')).toHaveFocus();
+  for (const [index, question] of ['First', 'Second'].entries()) {
+    await userEvent.keyboard(`${question}{Enter}`);
+    await vi.waitFor(() => expect(bodies).toHaveLength(index + 1));
+    write(`Reply ${index}`);
+    // The agent narrates before it searches, so its first step waits.
+    await wait(200);
+    expect(panel.element().textContent).not.toContain(`Reply ${index}`);
+    end();
+    await expect.element(panel.getByText(`Reply ${index}`)).toBeVisible();
+  }
+  const questions = bodies[1]!.messages.flatMap(message =>
+    message.role === 'user'
+      ? message.parts.flatMap(part => (part.type === 'text' ? [part.text] : []))
+      : []
+  );
+  expect(questions[0]).toBe('First');
+  expect(questions[1]).toContain(
+    '<documentation>\n# Options\n</documentation>'
+  );
+});
+
+it('lists at most `limit` MiniSearch results', () => {
+  const search = createMiniSearchSearch({
+    index: createIndex(),
+    getDocument,
+    search: ({ index }) => index.search(MiniSearch.wildcard),
+    limit: 1,
+  });
+  expect(docs.length).toBeGreaterThan(1);
+  expect(
+    search({
+      query: 'anything',
+      signal: new AbortController().signal,
+      locale,
+    })
+  ).toHaveLength(1);
+});
+
+it.each([
+  ['How do I install it', true],
+  ['explain query limits', true],
+  ['sql vs postgres', true],
+  ['¿Qué es esto', true],
+  ['料金 プラン ？', true],
+  ['install guide', false],
+  ['install', false],
+  // Names of code are looked up, not asked about.
+  ['what useState() returns', false],
+  ['show process.env default', false],
+])('reads “%s” as a question: %s', (query, expected) => {
+  expect(isQuestion(query)).toBe(expected);
 });

@@ -27,7 +27,7 @@ export type TestRequest = {
   signal: AbortSignal | undefined;
 };
 
-export type TestSource = { url: string; title: string };
+export type TestSource = { url: string; title?: string };
 
 /** A tool call, answered when it has an `output` or an `error`. */
 export type TestTool = {

@@ -36,6 +36,9 @@ it('resizes the docked panel with the keyboard, and resets it', async () => {
   await userEvent.keyboard('{ArrowLeft}{ArrowLeft}');
   await expect.element(handle()).toHaveAttribute('aria-valuenow', '432');
   expect(chatWidth()).toBe('432px');
+  // Shift takes larger steps.
+  await userEvent.keyboard('{Shift>}{ArrowLeft}{/Shift}');
+  await expect.element(handle()).toHaveAttribute('aria-valuenow', '464');
   await userEvent.keyboard('{End}');
   await expect.element(handle()).toHaveAttribute('aria-valuenow', '640');
   await userEvent.keyboard('{Home}');
@@ -120,4 +123,17 @@ it('docks on the left and mirrors resizing in right-to-left pages', async () => 
   } finally {
     document.documentElement.removeAttribute('dir');
   }
+});
+
+it('keeps the width the reader chose through a reload', async () => {
+  const { chat } = createTestChat();
+  const screen = await render(<Docspot chat={chat} history />);
+  await page.getByRole('button', { name: 'Ask AI' }).first().click();
+  await expect.element(handle()).toHaveAttribute('aria-valuenow', '400');
+  handle().element().focus();
+  await userEvent.keyboard('{ArrowLeft}');
+  await expect.element(handle()).toHaveAttribute('aria-valuenow', '416');
+  await screen.unmount();
+  await render(<Docspot chat={chat} history />);
+  await expect.element(handle()).toHaveAttribute('aria-valuenow', '416');
 });

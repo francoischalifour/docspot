@@ -13,7 +13,7 @@ export type CreateChatOptions = {
    * `docspot.page` when a page is attached, with the content
    * `context.loadPage` returned for it.
    */
-  transport: Transport | (() => Promise<Transport>);
+  transport: Transport | (() => Transport | Promise<Transport>);
   /**
    * Shows nothing of an answer's first step until it completes, for agents
    * that narrate before searching. Progress shows meanwhile.

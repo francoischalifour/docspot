@@ -48,6 +48,10 @@ export default defineConfig({
         ) => {
           await context.page.emulateMedia(options);
         },
+        /** Moves the mouse to the corner, off anything a test renders. */
+        parkPointer: async (context: BrowserCommandContext) => {
+          await context.page.mouse.move(0, 0);
+        },
         /** Fails the requests for a file, as offline or after a new deploy. */
         failRequests: async (context: BrowserCommandContext, file: string) => {
           await context.page.route(`**/${file}*`, route => route.abort());
