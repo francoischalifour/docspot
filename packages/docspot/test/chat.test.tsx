@@ -383,6 +383,7 @@ it('switches, deletes, and clears conversations', async () => {
   await expect
     .element(panel().getByRole('heading', { name: 'Ask AI about these docs' }))
     .toBeVisible();
+  await expect.element(composer()).toHaveFocus();
   await panel().getByRole('button', { name: 'Switch chat, New chat' }).click();
   await expect.element(menu.getByText('No recent chats')).toBeVisible();
 });
@@ -1260,4 +1261,24 @@ it('leaves Enter to an input method composing text, then sends with it', async (
   await userEvent.keyboard('{Enter}');
   await expect.element(answers().getByText('Answer.')).toBeVisible();
   expect(requests.map(request => request.question)).toEqual(['検索']);
+});
+
+it('keeps focus on a link while the rest of the answer arrives', async () => {
+  const { chat, nextRequest } = createTestChat();
+  await render(<Docspot chat={chat} />);
+  await page.getByRole('button', { name: 'Ask AI' }).first().click();
+  await userEvent.keyboard('Where is the guide?{Enter}');
+  const reply = await nextRequest();
+  reply.text('Read [the guide](/guide) first.\n\n');
+  const link = page.getByRole('link', { name: 'the guide' });
+  await expect.element(link).toBeVisible();
+  (link.element() as HTMLElement).focus();
+  reply.text('Then deploy.');
+  await expect.element(page.getByText('Then deploy.')).toBeVisible();
+  await expect.element(link).toHaveFocus();
+  reply.end();
+  await expect
+    .element(page.getByRole('button', { name: 'Copy answer' }))
+    .toBeVisible();
+  await expect.element(link).toHaveFocus();
 });
