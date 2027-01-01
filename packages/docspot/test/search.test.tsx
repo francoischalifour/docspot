@@ -539,6 +539,39 @@ it('reports failures, retries, and recovers from no matches', async () => {
   await expect.element(page.getByText('Try a different term.')).toBeVisible();
 });
 
+it('says when nothing matches or search fails, beside what is offered for any query', async () => {
+  const { chat } = createTestChat();
+  await render(
+    <Docspot
+      search={({ query }) => {
+        if (query === 'offline') throw new Error('offline');
+        return [];
+      }}
+      chat={chat}
+      items={[{ id: 'mode', title: 'Offline mode', action: () => {} }]}
+      handoffs={[claudeHandoff()]}
+    />
+  );
+  await openSearch('Search or ask docs');
+  await userEvent.keyboard('nothing');
+  await expect
+    .element(page.getByText('No results for “nothing”'))
+    .toBeVisible();
+  await expect.element(page.getByText('0 results')).toBeInTheDocument();
+  await expect
+    .element(page.getByRole('option', { name: /Ask Claude/ }))
+    .toBeVisible();
+
+  await userEvent.fill(searchInput(), 'offline');
+  await expect.element(page.getByText('Search is unavailable')).toBeVisible();
+  await expect
+    .element(page.getByRole('button', { name: 'Try again' }))
+    .toBeVisible();
+  await expect
+    .element(page.getByRole('option', { name: /Offline mode/ }))
+    .toBeVisible();
+});
+
 it('clears with Escape, closes with a second Escape, and restores focus', async () => {
   await render(<Docspot search={() => results} />);
   await openSearch();
