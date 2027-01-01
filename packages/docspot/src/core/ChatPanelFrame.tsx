@@ -222,19 +222,8 @@ export function ChatPanelFrame({ dock = 'fixed', ...props }: ChatPanelProps) {
           conversations={{
             list: config.stores.conversations.get,
             subscribe: config.stores.conversations.subscribe,
-            remove(id) {
-              config.stores.conversations.set(list =>
-                list.filter(item => item.id !== id)
-              );
-              config.emit({
-                type: 'conversation.delete',
-                conversationId: id,
-              });
-            },
-            clear() {
-              config.stores.conversations.set([]);
-              config.emit({ type: 'conversation.clear' });
-            },
+            remove: chat.deleteConversation,
+            clear: chat.clearConversations,
           }}
           onSelectConversation={conversation =>
             chat.open({ action: 'resume', conversation })

@@ -33,8 +33,11 @@ import {
   useIdlePreload,
 } from '@/core/platform';
 import {
+  type PanelState,
   type StoredConversation,
+  type TabState,
   addConversation,
+  addDeleted,
   defaultPanelState,
 } from '@/core/storage';
 import type { TriggerRegistry } from '@/core/useTriggerRegistry';
@@ -65,6 +68,9 @@ export function useChatController(
     stores.panel.get,
     () => defaultPanelState
   );
+  const draft =
+    useSyncExternalStore(stores.tab.subscribe, stores.tab.get, () => null)
+      ?.draft ?? '';
   const runtime = chatLoader?.get();
   const [lifecycle, setLifecycle] = useState<ChatLifecycle>(closedChat);
   // Async results check the latest state, not the one they started with.
@@ -97,10 +103,7 @@ export function useChatController(
     if (wasShown !== isShown) {
       emit({ type: isShown ? 'chat.open' : 'chat.close' });
       // A full-screen panel would cover the page on the next visit.
-      stores.panel.set(state => ({
-        ...state,
-        open: isShown && isChatBesidePage(),
-      }));
+      updatePanel({ open: isShown && isChatBesidePage() });
     }
     return true;
   }
@@ -121,11 +124,29 @@ export function useChatController(
     return { page: known ? { ...page, ...known } : page };
   }
 
+  /** This tab's panel, or the last one used, in a new tab. */
+  function getTab(): TabState {
+    return stores.tab.get() ?? { ...stores.panel.get(), draft: '' };
+  }
+
+  /** Updates this tab's panel, and how a new tab starts. */
+  function updatePanel(
+    change: Partial<Pick<PanelState, 'open' | 'conversationId'>>
+  ) {
+    const { open, conversationId, draft } = { ...getTab(), ...change };
+    stores.tab.set({ open, conversationId, draft });
+    stores.panel.set(state => ({ ...state, open, conversationId }));
+  }
+
   function setDraft(draft: string) {
-    stores.panel.set(state => ({ ...state, draft }));
+    const { open, conversationId } = getTab();
+    stores.tab.set({ open, conversationId, draft });
   }
 
   function saveConversation(conversation: StoredConversation) {
+    // Deleted in another tab, it stays deleted, and this tab leaves it.
+    stores.deletedConversations.refresh();
+    if (stores.deletedConversations.get().includes(conversation.id)) return;
     stores.conversations.set(list => addConversation(list, conversation));
   }
 
@@ -145,12 +166,12 @@ export function useChatController(
     if (sessionRef.current) loaded.stop(sessionRef.current);
     sessionRef.current = next;
     setSession(next);
-    stores.panel.set(state => ({ ...state, conversationId: next.id }));
+    updatePanel({ conversationId: next.id });
     return next;
   }
 
   function findLastConversation() {
-    const id = stores.panel.get().conversationId;
+    const id = getTab().conversationId;
     return stores.conversations.get().find(item => item.id === id);
   }
 
@@ -174,10 +195,7 @@ export function useChatController(
       return;
     }
     if (request.action === 'reset') {
-      // What the reader was typing carries over, never lost.
-      replaceSession(loaded, createSession(loaded));
-      setPageContext({ follow: true });
-      emit({ type: 'conversation.new' });
+      startConversation(loaded);
       return;
     }
     if (request.action === 'resume') {
@@ -209,6 +227,42 @@ export function useChatController(
       getContextPage(nextContext),
       request.source ?? 'api'
     );
+  }
+
+  /** What the reader was typing carries over, never lost. */
+  function startConversation(loaded: ChatRuntime) {
+    replaceSession(loaded, createSession(loaded));
+    setPageContext({ follow: true });
+    emit({ type: 'conversation.new' });
+  }
+
+  function deleteConversations(ids: string[]) {
+    stores.conversations.set(list =>
+      list.filter(item => !ids.includes(item.id))
+    );
+    stores.deletedConversations.set(deleted => addDeleted(deleted, ids));
+  }
+
+  // Deleting the open conversation, here or in another tab, starts a new one.
+  const leaveDeleted = useEffectEvent(() => {
+    const current = sessionRef.current;
+    const loaded = chatLoader?.get();
+    if (!current || !loaded) return;
+    if (!stores.deletedConversations.get().includes(current.id)) return;
+    const hadFocus = document.activeElement?.closest('[data-docspot-chat]');
+    loaded.discard(current);
+    startConversation(loaded);
+    if (hadFocus) setFocusRequest(count => count + 1);
+  });
+  useEffect(
+    () => stores.deletedConversations.subscribe(() => leaveDeleted()),
+    [stores]
+  );
+
+  function getActiveConversation() {
+    return sessionRef.current && runtime
+      ? runtime.toConversation(sessionRef.current)
+      : null;
   }
 
   function consumeLink(key?: string) {
@@ -342,7 +396,7 @@ export function useChatController(
   // A reload reopens the panel where it sits beside the page.
   const restorePanel = useEffectEvent(() => {
     const link = url && canChat ? readChatLink(url.read()) : null;
-    if (!link && stores.panel.get().open && isChatBesidePage())
+    if (!link && getTab().open && isChatBesidePage())
       requestChat(undefined, { focus: false });
   });
   useEffect(() => {
@@ -421,7 +475,7 @@ export function useChatController(
         : undefined,
     runtime,
     session,
-    draft: panel.draft,
+    draft,
     setDraft,
     contextPage: getContextPage(pageContext),
     removeContext: () => setPageContext({ page: undefined }),
@@ -434,10 +488,19 @@ export function useChatController(
     },
     close,
     toggle,
-    getActiveConversation: () =>
-      sessionRef.current && runtime
-        ? runtime.toConversation(sessionRef.current)
-        : null,
+    getActiveConversation,
+    deleteConversation(id) {
+      emit({ type: 'conversation.delete', conversationId: id });
+      deleteConversations([id]);
+    },
+    clearConversations() {
+      const active = getActiveConversation();
+      emit({ type: 'conversation.clear' });
+      deleteConversations([
+        ...stores.conversations.get().map(item => item.id),
+        ...(active ? [active.id] : []),
+      ]);
+    },
     registerLauncher(button) {
       launcherRef.current = button;
     },

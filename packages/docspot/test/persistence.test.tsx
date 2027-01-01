@@ -520,3 +520,95 @@ it('keeps the newest conversations when storage is full', async () => {
     expect(saved).not.toContain('Oldest');
   });
 });
+
+/** Tells this tab what `writeElsewhere` wrote, as the browser does. */
+function announce(name: string) {
+  window.dispatchEvent(
+    new StorageEvent('storage', {
+      key: 'docspot:' + name,
+      storageArea: localStorage,
+    })
+  );
+}
+
+it('keeps this tab’s draft and conversation through a reload, whatever another tab does', async () => {
+  const { chat } = createTestChat({
+    answer: ({ question }) => 'About ' + question,
+  });
+  const view = <Docspot chat={chat} history />;
+  const screen = await render(view);
+  await page.getByRole('button', { name: 'Ask AI' }).first().click();
+  await userEvent.keyboard('Mine{Enter}');
+  await expect.element(page.getByText('About Mine')).toBeVisible();
+  await userEvent.keyboard('Unsent');
+  const composer = page.getByRole('complementary').getByRole('textbox');
+  await expect.element(composer).toHaveValue('Unsent');
+
+  writeElsewhere('panel', { open: false, conversationId: 'theirs', draft: '' });
+  announce('panel');
+  await expect.element(composer).toHaveValue('Unsent');
+
+  await screen.unmount();
+  await render(view);
+  await expect.element(page.getByText('About Mine')).toBeVisible();
+  await expect.element(composer).toHaveValue('Unsent');
+});
+
+it('opens a new tab on the last conversation, without another tab’s draft', async () => {
+  const { chat } = createTestChat({ answer: () => 'Saved answer.' });
+  const view = <Docspot chat={chat} history />;
+  const screen = await render(view);
+  await page.getByRole('button', { name: 'Ask AI' }).first().click();
+  await userEvent.keyboard('Question{Enter}');
+  await expect.element(page.getByText('Saved answer.')).toBeVisible();
+  await userEvent.keyboard('Unsent');
+  await screen.unmount();
+  sessionStorage.clear();
+
+  await render(view);
+  await expect.element(page.getByText('Saved answer.')).toBeVisible();
+  await expect
+    .element(page.getByRole('complementary').getByRole('textbox'))
+    .toHaveValue('');
+});
+
+it.each(['hears of it at once', 'hears of it only as it saves'])(
+  'leaves a conversation deleted in another tab mid-answer, when it %s',
+  async when => {
+    const { chat, nextRequest } = createTestChat();
+    await render(<Docspot chat={chat} history />);
+    await page.getByRole('button', { name: 'Ask AI' }).first().click();
+    await userEvent.keyboard('Secret{Enter}');
+    const reply = await nextRequest();
+    reply.text('Partial');
+    await expect.element(page.getByText('Partial')).toBeVisible();
+    await userEvent.keyboard('Unsent');
+
+    const [conversation] = readSaved('conversations');
+    writeElsewhere('conversations', []);
+    writeElsewhere('deleted-conversations', [conversation.id]);
+    if (when === 'hears of it at once') {
+      announce('conversations');
+      announce('deleted-conversations');
+      await vi.waitFor(() => expect(reply.request.signal?.aborted).toBe(true));
+    } else reply.end();
+
+    await expect.element(page.getByText('Partial')).not.toBeInTheDocument();
+    const composer = page.getByRole('complementary').getByRole('textbox');
+    await expect.element(composer).toHaveValue('Unsent');
+    await expect.element(composer).toHaveFocus();
+    expect(readSaved('conversations')).toEqual([]);
+
+    // The new conversation saves as usual.
+    await userEvent.keyboard('{Enter}');
+    const next = await nextRequest();
+    next.text('Next answer');
+    next.end();
+    await vi.waitFor(() =>
+      expect(JSON.stringify(readSaved('conversations'))).toContain(
+        'Next answer'
+      )
+    );
+    expect(JSON.stringify(readSaved('conversations'))).not.toContain('Secret');
+  }
+);

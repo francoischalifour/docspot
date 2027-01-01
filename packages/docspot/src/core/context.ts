@@ -128,6 +128,8 @@ export type ChatController = {
   close: () => void;
   toggle: () => void;
   getActiveConversation: () => StoredConversation | null;
+  deleteConversation: (id: string) => void;
+  clearConversations: () => void;
   registerLauncher: (button: HTMLElement | null) => void;
   preload: () => void;
 };

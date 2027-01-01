@@ -12,7 +12,6 @@ type ConversationSwitcherProps = {
   conversations: ConversationProps['conversations'];
   messages: DocspotMessages['chat'];
   onSelect: (conversation: StoredConversation) => void;
-  onDeleteCurrent: () => void;
 };
 
 export function ConversationSwitcher({
@@ -20,7 +19,6 @@ export function ConversationSwitcher({
   conversations,
   messages,
   onSelect,
-  onDeleteCurrent,
 }: ConversationSwitcherProps) {
   const saved = useSyncExternalStore(
     conversations.subscribe,
@@ -73,10 +71,7 @@ export function ConversationSwitcher({
                     icon: (
                       <SlotIcon name="delete" icon={DeleteIcon} size={14} />
                     ),
-                    onSelect: () => {
-                      conversations.remove(conversation.id);
-                      if (isCurrent) onDeleteCurrent();
-                    },
+                    onSelect: () => conversations.remove(conversation.id),
                   },
                 };
               }),
@@ -97,7 +92,6 @@ export function ConversationSwitcher({
                     return;
                   }
                   conversations.clear();
-                  if (current) onDeleteCurrent();
                 },
               },
             ]
