@@ -2,8 +2,7 @@ import type { ComponentProps } from 'react';
 
 import { SearchIcon } from '@/ui/icons';
 import { SlotIcon } from '@/ui/SlotIcon';
-import { Kbd } from '@/ui/Kbd';
-import { toAriaKeyShortcuts, toKbdKeys } from '@/core/shortcuts';
+import { TriggerKeys, getTriggerProps } from '@/core/triggerProps';
 import { type RenderProp, mergeProps, renderElement } from '@/ui/renderElement';
 import { useDocspotInternal } from '@/core/context';
 
@@ -29,24 +28,18 @@ export type SearchTriggerProps = Omit<ComponentProps<'button'>, 'type'> & {
 export function SearchTrigger({ render, ...props }: SearchTriggerProps) {
   const { config, search } = useDocspotInternal('Docspot.SearchTrigger');
   if (!config.canSearch) return null;
-  const preload = () => {
-    if (config.preload) search.preload();
-  };
   const label = config.canChat
     ? config.messages.trigger.searchWithAsk
     : config.messages.trigger.search;
-  const keys = toKbdKeys(config.shortcuts.search);
   const own: ComponentProps<'button'> = {
-    type: 'button',
-    'aria-keyshortcuts': toAriaKeyShortcuts(config.shortcuts.search),
+    ...getTriggerProps(
+      config.shortcuts.search,
+      config.preload ? search.preload : undefined
+    ),
     'aria-haspopup': 'dialog',
     // Focus returns to a visible trigger when search closes.
     ref: search.registerTrigger,
     className: 'docspot-trigger',
-    onPointerEnter: preload,
-    // Touch has no hover; a press comes before its click.
-    onPointerDown: preload,
-    onFocus: preload,
     onClick: event => search.open(event.currentTarget),
     children: (
       <>
@@ -54,9 +47,7 @@ export function SearchTrigger({ render, ...props }: SearchTriggerProps) {
           <SlotIcon name="search" icon={SearchIcon} className="docspot-muted" />
           <span className="docspot-trigger-text">{label}</span>
         </span>
-        {keys && (
-          <Kbd aria-hidden="true" keys={keys} className="docspot-trigger-kbd" />
-        )}
+        <TriggerKeys shortcuts={config.shortcuts.search} />
       </>
     ),
   };

@@ -1,7 +1,6 @@
 import type { ComponentProps } from 'react';
 
-import { Kbd } from '@/ui/Kbd';
-import { toAriaKeyShortcuts, toKbdKeys } from '@/core/shortcuts';
+import { TriggerKeys, getTriggerProps } from '@/core/triggerProps';
 import { type RenderProp, mergeProps, renderElement } from '@/ui/renderElement';
 import type { ChatTriggerState } from '@/core/ChatTrigger';
 import { useDocspotInternal } from '@/core/context';
@@ -25,24 +24,18 @@ export type ChatLauncherProps = Omit<
 export function ChatLauncher({ render, ...props }: ChatLauncherProps) {
   const { config, chat } = useDocspotInternal('Docspot.ChatLauncher');
   if (!config.canChat) return null;
-  const preload = () => {
-    if (config.preload) chat.preload();
-  };
-  const keys = toKbdKeys(config.shortcuts.chat);
   const own: ComponentProps<'button'> = {
-    type: 'button',
-    'aria-keyshortcuts': toAriaKeyShortcuts(config.shortcuts.chat),
+    ...getTriggerProps(
+      config.shortcuts.chat,
+      config.preload ? chat.preload : undefined
+    ),
     ref: chat.registerLauncher,
     className: 'docspot-launcher',
-    onPointerEnter: preload,
-    onFocus: preload,
     onClick: () => chat.open(),
     children: (
       <>
         {config.messages.chat.launcher}
-        {keys && (
-          <Kbd aria-hidden="true" keys={keys} className="docspot-trigger-kbd" />
-        )}
+        <TriggerKeys shortcuts={config.shortcuts.chat} />
       </>
     ),
   };
