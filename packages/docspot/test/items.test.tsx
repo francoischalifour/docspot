@@ -85,6 +85,10 @@ it('lists the actions the query names, in their own group before the results, an
     .toBeVisible();
   await userEvent.fill(searchInput(), 'dark light');
   await expect.element(actions()).not.toBeInTheDocument();
+  await userEvent.fill(searchInput(), 'dark');
+  await expect.element(actions()).toBeVisible();
+  await userEvent.fill(searchInput(), 'ark');
+  await expect.element(actions()).not.toBeInTheDocument();
 
   // Apart from the pages, and before them.
   await userEvent.fill(searchInput(), 't');
@@ -481,4 +485,29 @@ it('previews an item with its own component, keeping the button that runs it', a
   await expect.element(preview.getByText('Export for export')).toBeVisible();
   await preview.getByRole('button', { name: 'Run' }).click();
   expect(run).toHaveBeenCalledWith({ query: 'export' });
+});
+
+it('opens an item’s link to this site in place, with its path', async () => {
+  const navigate = vi.fn();
+  await render(
+    <Docspot
+      search={search}
+      navigate={navigate}
+      siteUrl="https://docs.example"
+      items={[
+        {
+          id: 'changelog',
+          title: 'Changelog',
+          action: 'https://docs.example/changelog#latest',
+        },
+      ]}
+    />
+  );
+  await openSearch();
+  await userEvent.keyboard('changelog');
+  const option = page.getByRole('option', { name: /Changelog/ });
+  await expect.element(option).toHaveAttribute('href', '/changelog#latest');
+  await expect.element(option).not.toHaveAttribute('target');
+  await option.click();
+  expect(navigate).toHaveBeenCalledWith('/changelog#latest', expect.anything());
 });

@@ -82,6 +82,17 @@ it('bounds recent pages to the five most recent', async () => {
   await expect
     .element(recent().getByRole('option').first())
     .toHaveTextContent('Page 6');
+  await userEvent.keyboard('{Escape}');
+
+  // Opening one again moves it first, without listing it twice.
+  await visit('Page 4');
+  await openSearch();
+  await expect
+    .element(recent().getByRole('option').first())
+    .toHaveTextContent('Page 4');
+  await expect
+    .element(recent().getByRole('option', { name: /Page 4/ }))
+    .toHaveLength(1);
 });
 
 it('ignores invalid or outdated records', async () => {
@@ -612,3 +623,50 @@ it.each(['hears of it at once', 'hears of it only as it saves'])(
     expect(JSON.stringify(readSaved('conversations'))).not.toContain('Secret');
   }
 );
+
+it('keeps the 20 most recent conversations', async () => {
+  importDocspotHistory({
+    conversations: Array.from({ length: 20 }, (_, index) => ({
+      id: `saved-${index}`,
+      title: `Saved ${index}`,
+      messages: [
+        {
+          id: `question-${index}`,
+          role: 'user',
+          parts: [{ type: 'text', text: `Saved ${index}` }],
+        },
+      ],
+    })),
+  });
+  const { chat } = createTestChat({ answer: () => 'Answer.' });
+  await render(<Docspot chat={chat} history />);
+  await page.getByRole('button', { name: 'Ask AI' }).first().click();
+  const panel = page.getByRole('complementary', { name: 'Ask AI' });
+  await expect.element(panel.getByRole('textbox')).toHaveFocus();
+  await userEvent.keyboard('Newest{Enter}');
+  await expect.element(panel.getByText('Answer.')).toBeVisible();
+  await panel.getByRole('button', { name: 'Switch chat, Newest' }).click();
+  // Every chat in the menu has its own button to delete it.
+  const chats = page.getByRole('menuitem', { name: /^Delete chat/ });
+  await expect.element(chats).toHaveLength(20);
+  await expect
+    .element(chats.first())
+    .toHaveAccessibleName('Delete chat, Newest');
+  // The oldest made room for it.
+  await expect
+    .element(chats.last())
+    .toHaveAccessibleName('Delete chat, Saved 18');
+});
+
+it('shows where a recent page sits, after a reload too', async () => {
+  const screen = await render(
+    <Docspot search={search} navigate={() => {}} history />
+  );
+  await visit('HTTP API');
+  await screen.unmount();
+  await render(<Docspot search={search} navigate={() => {}} history />);
+  await openSearch();
+  await expect
+    .element(recent().getByRole('option', { name: /HTTP API/ }))
+    .toHaveTextContent('Lakehouse');
+});

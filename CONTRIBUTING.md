@@ -8,7 +8,8 @@
 - **Accessible by default.** Every surface works with the keyboard and a screen reader, respects reduced motion and forced colors, and fits a phone. Tests query by role and accessible name. `test/accessibility.test.tsx` runs axe-core on every surface and state in both palettes and a long-text locale, with no violations allowed; add a step there for a new surface or state.
 - **Every change reports its cost.** Bundle sizes and render counts are measured against recorded baselines. Raising one is a decision, not a fix.
 - **Tests use what people use.** Test exclusively through public APIs, assert observable behavior, simulate realistic interactions, and mock only unavoidable external dependencies, such as a chat backend. Query by role and accessible name, not by class or internal attribute.
-- **Tests wait on behavior, not time.** Wait for what the reader would see with `expect.element` or `vi.waitFor`, not for a fixed delay.
+- **Tests wait on behavior, not time.** Wait for what the reader would see with `expect.element` or `vi.waitFor`, not for a fixed delay. Only to show that nothing happens, wait briefly and then check once: a retrying check would pass after the unwanted text came and went.
+- **Every event has its test.** `test/events.test.tsx` lists the exact events a search and a chat report, in order, so a new, missing, or repeated event fails there. `test/preview.test.tsx` covers what previews promise.
 - **Chat tests use `createTestChat`** from `@test/testing`, a backend behind a real AI SDK transport. Script an answer with `answer`, or return `undefined` and drive it with `nextRequest()`: write text, call tools, and end or fail it where the test needs the answer to be, instead of slowing it down with delays.
 
 ## Set up

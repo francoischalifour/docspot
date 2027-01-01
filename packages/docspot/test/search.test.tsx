@@ -1,5 +1,5 @@
 import { type ComponentProps, use } from 'react';
-import { expect, it, vi } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
 
@@ -825,6 +825,7 @@ it('opens results on other sites in a new tab', async () => {
         },
       ]}
       navigate={navigate}
+      history
     />
   );
   await openSearch();
@@ -839,22 +840,32 @@ it('opens results on other sites in a new tab', async () => {
   );
   expect(navigate).not.toHaveBeenCalled();
   await expect.element(searchDialog()).toBeVisible();
+  // Another site's page is not one of this site's recent pages.
+  expect(localStorage.getItem('docspot:recent-pages')).toBeNull();
 });
 
-it('shows a handoff with the icon it is given', async () => {
+it('shows a handoff with the title, description, and icon it is given', async () => {
   await render(
     <Docspot
       search={() => results}
-      handoffs={[claudeHandoff({ icon: <svg data-testid="own-logo" /> })]}
+      handoffs={[
+        claudeHandoff({
+          title: 'Discuss in Claude',
+          description: 'Opens with your plan’s limits.',
+          icon: <svg data-testid="own-logo" />,
+        }),
+      ]}
+      slots={{ preview: () => null }}
     />
   );
   await openSearch();
   await userEvent.keyboard('product');
+  const option = page.getByRole('option', { name: /Discuss in Claude/ });
+  await expect.element(option.getByTestId('own-logo')).toBeInTheDocument();
+  await userEvent.keyboard('{ArrowUp}');
   await expect
-    .element(
-      page.getByRole('option', { name: /Ask Claude/ }).getByTestId('own-logo')
-    )
-    .toBeInTheDocument();
+    .element(page.getByText('Opens with your plan’s limits.'))
+    .toBeVisible();
 });
 
 it('hands the query to other sites after the results, without recording it', async () => {
@@ -1187,4 +1198,152 @@ it('lists results when a handoff, analytics, or preloading throws', async () => 
   expect(new Set(errors.map(error => (error as Error).message))).toEqual(
     new Set(['preload', 'handoff', 'analytics'])
   );
+});
+
+it('says nothing was copied when the clipboard refuses', async () => {
+  const writeText = vi
+    .spyOn(navigator.clipboard, 'writeText')
+    .mockRejectedValue(new DOMException('Denied', 'NotAllowedError'));
+  await render(<Docspot search={() => results} />);
+  await openSearch();
+  await userEvent.keyboard('http');
+  await expect
+    .element(page.getByRole('option', { name: /HTTP API/ }))
+    .toBeVisible();
+  await userEvent.keyboard(`{ArrowDown}{${modifier}>}c{/${modifier}}`);
+  await vi.waitFor(() => expect(writeText).toHaveBeenCalled());
+  await wait(50);
+  // Checked at once: waiting would outlast the message.
+  expect(page.getByText(/copied/).query()).toBeNull();
+  await expect.element(searchDialog()).toBeVisible();
+});
+
+it('leaves keys to an input method composing text', async () => {
+  const navigate = vi.fn();
+  await render(<Docspot search={() => results} navigate={navigate} />);
+  await openSearch();
+  await userEvent.fill(searchInput(), '検索');
+  await expect.element(page.getByRole('option').first()).toBeVisible();
+  // Browsers can't be driven through a real input method here. Safari
+  // reports the key that ends a composition with keyCode 229 instead.
+  for (const composing of [{ isComposing: true }, { keyCode: 229 }])
+    searchInput()
+      .element()
+      .dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Enter',
+          bubbles: true,
+          cancelable: true,
+          ...composing,
+        })
+      );
+  expect(navigate).not.toHaveBeenCalled();
+  await userEvent.keyboard('{Enter}');
+  expect(navigate).toHaveBeenCalledTimes(1);
+});
+
+it('stays open when Escape closes something a preview opened', async () => {
+  await render(
+    <Docspot
+      search={() => results}
+      slots={{
+        preview: () => (
+          <input
+            aria-label="Filter"
+            onKeyDown={event => {
+              if (event.key === 'Escape') event.preventDefault();
+            }}
+          />
+        ),
+      }}
+    />
+  );
+  await openSearch();
+  await userEvent.keyboard('product');
+  await page.getByLabelText('Filter').click();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(searchInput()).toHaveValue('product');
+  await searchInput().click();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(searchInput()).toHaveValue('');
+});
+
+it.each([{ saveData: true }, { effectiveType: 'slow-2g' }])(
+  'loads nothing ahead for a reader with %o',
+  async connection => {
+    Object.defineProperty(navigator, 'connection', {
+      configurable: true,
+      value: connection,
+    });
+    onTestFinished(() => {
+      // Uncovers the browser's own.
+      Reflect.deleteProperty(navigator, 'connection');
+    });
+    const preload = vi.fn();
+    // Without a trigger, which the mouse may rest on and so preload search.
+    await render(
+      <Docspot.Root search={createSearch(() => results, { preload })}>
+        <Docspot.SearchDialog />
+      </Docspot.Root>
+    );
+    // Idle callbacks run in order, so Docspot's would have run by then.
+    await new Promise(resolve => requestIdleCallback(resolve));
+    expect(preload).not.toHaveBeenCalled();
+    await userEvent.keyboard('/');
+    await expect.element(searchInput()).toHaveFocus();
+    expect(preload).toHaveBeenCalled();
+  }
+);
+
+it('closes when the reader clicks outside it', async () => {
+  await render(<Docspot search={() => results} />);
+  await openSearch();
+  await searchDialog().click({ position: { x: 300, y: 20 } });
+  await expect.element(searchDialog()).toBeVisible();
+  const { left } = searchDialog().element().getBoundingClientRect();
+  expect(left).toBeGreaterThan(10);
+  await userEvent.click(document.documentElement, {
+    position: { x: 5, y: 5 },
+    force: true,
+  });
+  await expect.element(searchDialog()).not.toBeInTheDocument();
+});
+
+it('tells screen readers that it searches, and when search is unavailable', async () => {
+  let fail!: (error: Error) => void;
+  await render(
+    <Docspot
+      search={() =>
+        new Promise((_, reject) => {
+          fail = reject;
+        })
+      }
+    />
+  );
+  await openSearch();
+  const status = (name: string) =>
+    page.getByRole('status').getByText(name, { exact: true });
+  await userEvent.fill(searchInput(), 'sql');
+  await expect.element(status('Searching')).toBeInTheDocument();
+  fail(new Error('Offline'));
+  await expect.element(status('Search unavailable')).toBeInTheDocument();
+});
+
+it('hints what Escape and Enter do next', async () => {
+  const { chat } = createTestChat();
+  await render(<Docspot search={() => results} chat={chat} />);
+  await openSearch('Search or ask docs');
+  // The dialog's description, for screen readers, ends its sentences.
+  const hint = (text: string) =>
+    searchDialog().getByText(new RegExp(`${text}$`));
+  await expect.element(hint('to close')).toBeVisible();
+  await userEvent.keyboard('product');
+  await expect.element(hint('to clear')).toBeVisible();
+  await expect.element(hint('to open')).toBeVisible();
+  // Up from the first result wraps to Ask AI, the last option.
+  await userEvent.keyboard('{ArrowUp}');
+  await expect
+    .element(page.getByRole('option', { name: /Ask AI/ }))
+    .toHaveAttribute('aria-selected', 'true');
+  await expect.element(hint('to open')).not.toBeInTheDocument();
 });

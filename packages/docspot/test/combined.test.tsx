@@ -358,12 +358,13 @@ it('keeps typing with an inline adapter whose router writes later', async () => 
   await expect.element(searchInput()).toHaveValue('abcd');
 });
 
-it('syncs the query with the URL, keeps other parameters, and follows history', async () => {
-  history.replaceState(null, '', '/docs?tab=react');
+it('syncs the query with the URL, keeps other parameters and the hash, and follows history', async () => {
+  history.replaceState(null, '', '/docs?tab=react#usage');
   await render(<Docspot search={() => results} syncUrl />);
   await page.getByRole('button', { name: 'Search docs' }).click();
   await expect.element(searchInput()).toHaveFocus();
   expect(location.search).toBe('?tab=react&q=');
+  expect(location.hash).toBe('#usage');
   await userEvent.keyboard('sql');
   await expect.poll(() => location.search).toBe('?tab=react&q=sql');
 
@@ -644,4 +645,74 @@ it('keeps the URL in sync when a parent replaces a typed query', async () => {
   history.back();
   await expect.element(searchDialog()).not.toBeInTheDocument();
   expect(location.search).toBe('?tab=api');
+});
+
+it('offers to continue the open conversation first', async () => {
+  const { chat } = createTestChat({ answer: () => 'Run the installer.' });
+  await render(
+    <Docspot
+      search={() => results}
+      chat={chat}
+      defaultItems={[{ url: '/start', title: 'Getting started' }]}
+    />
+  );
+  await openSearch();
+  const options = page.getByRole('option');
+  await expect.element(options.first()).toHaveTextContent('Getting started');
+  await userEvent.keyboard('how to install{Tab}');
+  await expect.element(answers().getByText('Run the installer.')).toBeVisible();
+  await userEvent.keyboard(`{${modifier}>}k{/${modifier}}`);
+  await expect.element(options.first()).toHaveTextContent('how to install');
+  await userEvent.keyboard('{Enter}');
+  await expect.element(answers().getByText('Run the installer.')).toBeVisible();
+});
+
+it('uses `siteUrl` for copied links and the page chat receives', async () => {
+  const writeText = vi
+    .spyOn(navigator.clipboard, 'writeText')
+    .mockResolvedValue();
+  const { chat, requests } = createTestChat({ answer: () => 'Answer.' });
+  await render(
+    <Docspot
+      search={() => results}
+      chat={chat}
+      siteUrl="https://docs.example"
+      context={{ page: { url: '/install' } }}
+    />
+  );
+  await openSearch();
+  await userEvent.keyboard('http');
+  await expect
+    .element(page.getByRole('option', { name: /HTTP API/ }))
+    .toBeVisible();
+  await userEvent.keyboard(`{ArrowDown}{${modifier}>}c{/${modifier}}`);
+  await vi.waitFor(() =>
+    expect(writeText).toHaveBeenCalledWith(
+      'https://docs.example/docs/query/http-api'
+    )
+  );
+  await userEvent.keyboard('{Tab}');
+  await expect.element(answers().getByText('Answer.')).toBeVisible();
+  expect(requests[0]?.page?.url).toBe('https://docs.example/install');
+});
+
+it('offers the site’s suggested questions in the Ask AI preview', async () => {
+  const { chat, requests } = createTestChat({ answer: () => 'Answer.' });
+  await render(
+    <Docspot
+      search={() => results}
+      chat={chat}
+      context={{ suggestions: ['What can I build?'] }}
+      defaultItems={[{ url: '/start', title: 'Getting started' }]}
+      slots={{ preview: () => null }}
+    />
+  );
+  await openSearch();
+  await page.getByRole('option', { name: /Ask AI/ }).hover();
+  await page
+    .getByRole('region', { name: 'Ask AI' })
+    .getByRole('button', { name: 'What can I build?' })
+    .click();
+  await expect.element(answers().getByText('Answer.')).toBeVisible();
+  expect(requests[0]?.question).toBe('What can I build?');
 });

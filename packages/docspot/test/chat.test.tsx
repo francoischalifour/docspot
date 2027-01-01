@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
 
@@ -8,6 +8,7 @@ import {
   type DocspotIconProps,
   type DocspotPage,
   type DocspotTooltipProps,
+  importDocspotHistory,
   useDocspot,
 } from '@/index';
 import { type DocspotToolProps, createChat } from '@/chat';
@@ -274,6 +275,39 @@ it('replaces an in-flight answer when a new question arrives', async () => {
   await expect.element(answers().getByText('Second answer.')).toBeVisible();
   expect(requests[0]?.signal?.aborted).toBe(true);
   expect(requests[1]?.question).toBe('Second');
+});
+
+it('asks only the newest of the questions that arrive during an answer', async () => {
+  const { chat, requests, nextRequest } = createTestChat({
+    answer: ({ question }) =>
+      question === 'First' ? undefined : `About ${question}.`,
+  });
+  function AskTwoButton() {
+    const docspot = useDocspot();
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          docspot.submitQuestion('Second');
+          docspot.submitQuestion('Third');
+        }}
+      >
+        Ask two
+      </button>
+    );
+  }
+  await render(
+    <Docspot chat={chat}>
+      <AskTwoButton />
+    </Docspot>
+  );
+  await openChat();
+  await userEvent.keyboard('First{Enter}');
+  (await nextRequest()).text('Slow');
+  await expect.element(answers().getByText('Slow')).toBeVisible();
+  await page.getByRole('button', { name: 'Ask two' }).click();
+  await expect.element(answers().getByText('About Third.')).toBeVisible();
+  expect(requests.map(({ question }) => question)).toEqual(['First', 'Third']);
 });
 
 it('replaces the earlier question when submissions happen in one event', async () => {
@@ -605,9 +639,10 @@ it('opens sources on this site in place and others in a new tab', async () => {
   await userEvent.keyboard('Where is zoom?{Enter}');
   const internal = answers().getByRole('link', { name: 'Zoom guide' });
   await expect.element(internal).not.toHaveAttribute('target');
-  await expect
-    .element(answers().getByRole('link', { name: 'Elsewhere' }))
-    .toHaveAttribute('target', '_blank');
+  const external = answers().getByRole('link', { name: 'Elsewhere' });
+  await expect.element(external).toHaveAttribute('target', '_blank');
+  // Other sites can't reach the page or learn which one it was.
+  await expect.element(external).toHaveAttribute('rel', 'noopener noreferrer');
   await internal.click();
   expect(navigate).toHaveBeenCalledWith(
     '/docs/guides/zoom',
@@ -1321,23 +1356,349 @@ it('attaches page content that loads synchronously', async () => {
   reply.end();
 });
 
-it('names the new conversation that its first question then uses', async () => {
-  const onEvent = vi.fn();
-  const { chat } = createTestChat({ answer: () => 'Done.' });
-  await render(<Docspot chat={chat} onEvent={onEvent} />);
+it('starts a new line with Shift+Enter', async () => {
+  const { chat, requests } = createTestChat({ answer: () => 'Answer.' });
+  await render(<Docspot chat={chat} />);
   await openChat();
-  await userEvent.keyboard('First{Enter}');
-  await expect.element(answers().getByText('Done.')).toBeVisible();
-  await panel().getByRole('button', { name: 'New chat' }).click();
-  await userEvent.keyboard('Second{Enter}');
-  await vi.waitFor(() =>
-    expect(onEvent).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'chat.submit', question: 'Second' })
-    )
+  await userEvent.keyboard('One{Shift>}{Enter}{/Shift}Two');
+  await expect.element(composer()).toHaveValue('One\nTwo');
+  await userEvent.keyboard('{Enter}');
+  await expect.element(composer()).toHaveValue('');
+  await expect.element(answers().getByText('Answer.')).toBeVisible();
+  expect(requests.map(request => request.question)).toEqual(['One\nTwo']);
+});
+
+it('draws tables in answers', async () => {
+  const { chat } = createTestChat({
+    answer: () => '| Option | Default |\n| --- | --- |\n| port | 3000 |',
+  });
+  await render(<Docspot chat={chat} />);
+  await openChat();
+  await userEvent.keyboard('Which options?{Enter}');
+  await expect
+    .element(answers().getByRole('cell', { name: '3000' }))
+    .toBeVisible();
+});
+
+it('hides the narration before a search with `holdFirstStep`, then streams the answer', async () => {
+  const { chat, nextRequest } = createTestChat({ holdFirstStep: true });
+  await render(<Docspot chat={chat} />);
+  await openChat();
+  await userEvent.keyboard('What is the port?{Enter}');
+  const reply = await nextRequest();
+  reply.text('Let me look that up.');
+  const search = reply.tool('searchDocs', { query: 'default port' });
+  // The search shows once the narration before it has arrived.
+  await expect
+    .element(panel().getByText('Searching for “default port”'))
+    .toBeVisible();
+  expect(panel().element().textContent).not.toContain('Let me look');
+  search.output({ hits: 1 });
+  reply.text('It is');
+  await expect.element(answers().getByText('It is')).toBeVisible();
+  reply.text(' 3000.');
+  reply.end();
+  await expect.element(answers().getByText('It is 3000.')).toBeVisible();
+});
+
+it('holds a first step that is still streaming, and shows it once complete', async () => {
+  const { chat, nextRequest } = createTestChat({
+    holdFirstStep: true,
+    tools: { lookup: () => <p>Looking</p> },
+  });
+  await render(<Docspot chat={chat} />);
+  await openChat();
+  await userEvent.keyboard('What is the port?{Enter}');
+  const reply = await nextRequest();
+  reply.text('It is 3000.');
+  // Long enough for streamed text to render.
+  await wait(200);
+  expect(panel().element().textContent).not.toContain('It is 3000.');
+  reply.end();
+  await expect.element(answers().getByText('It is 3000.')).toBeVisible();
+});
+
+it('tells a tool’s renderer why it failed, and draws tools declared at run time', async () => {
+  const { chat, nextRequest } = createTestChat({
+    tools: {
+      showOption: ({ state, errorText }: DocspotToolProps) => (
+        <p>{state === 'output-error' ? `Failed: ${errorText}` : 'Looking'}</p>
+      ),
+      showChart: ({ output }: DocspotToolProps<unknown, string>) => (
+        <p>Chart of {output}</p>
+      ),
+    },
+  });
+  // As the AI SDK stores a tool it learns of at run time, such as from MCP.
+  importDocspotHistory({
+    conversations: [
+      {
+        id: 'charts',
+        title: 'Show usage',
+        messages: [
+          {
+            id: 'question',
+            role: 'user',
+            parts: [{ type: 'text', text: 'Show usage' }],
+          },
+          {
+            id: 'answer',
+            role: 'assistant',
+            parts: [
+              {
+                type: 'dynamic-tool',
+                toolName: 'showChart',
+                toolCallId: 'chart',
+                state: 'output-available',
+                input: {},
+                output: 'usage',
+              },
+              { type: 'text', text: 'Usage grows.' },
+            ],
+          },
+        ],
+      },
+    ],
+    panel: { open: true, conversationId: 'charts' },
+  });
+  await render(<Docspot chat={chat} history />);
+  await expect.element(answers().getByText('Chart of usage')).toBeVisible();
+
+  await userEvent.fill(composer(), 'Which port?');
+  await userEvent.keyboard('{Enter}');
+  const reply = await nextRequest();
+  reply.tool('showOption', { name: 'port' }).error('Unknown option');
+  reply.text('I could not find it.');
+  reply.end();
+  await expect
+    .element(answers().last().getByText('Failed: Unknown option'))
+    .toBeVisible();
+});
+
+it('stays open when Escape closes something a tool’s renderer opened', async () => {
+  const { chat } = createTestChat({
+    answer: () => ({
+      tools: [{ name: 'pick', input: {}, output: 'dark' }],
+      text: 'Done.',
+    }),
+    tools: {
+      pick: () => (
+        <button
+          type="button"
+          onKeyDown={event => {
+            if (event.key === 'Escape') event.preventDefault();
+          }}
+        >
+          Theme
+        </button>
+      ),
+    },
+  });
+  await render(<Docspot chat={chat} />);
+  await openChat();
+  await userEvent.keyboard('Pick one{Enter}');
+  const button = answers().getByRole('button', { name: 'Theme' });
+  await button.click();
+  await expect.element(button).toHaveFocus();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(panel()).toBeVisible();
+  await composer().click();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(panel()).not.toBeInTheDocument();
+});
+
+it('asks again before clearing history each time the switcher opens', async () => {
+  const { chat } = createTestChat({ answer: () => 'Answer.' });
+  await render(<Docspot chat={chat} />);
+  await openChat();
+  await userEvent.keyboard('Keep me{Enter}');
+  await expect.element(answers().getByText('Answer.')).toBeVisible();
+  const switcher = panel().getByRole('button', { name: /^Switch chat/ });
+  const clear = page.getByRole('menuitem', { name: 'Clear history…' });
+  await switcher.click();
+  await clear.click();
+  await expect
+    .element(page.getByRole('menuitem', { name: 'Confirm clear history' }))
+    .toBeVisible();
+  await userEvent.keyboard('{Escape}');
+  await switcher.click();
+  await expect.element(clear).toBeVisible();
+});
+
+it('draws nothing in an answer that could run code', async () => {
+  const { chat } = createTestChat({
+    answer: () =>
+      'Read [this](javascript:alert(1)).\n\n<img src="x" onerror="alert(1)">',
+  });
+  await render(<Docspot chat={chat} />);
+  await openChat();
+  await userEvent.keyboard('How?{Enter}');
+  const link = answers().getByText('this', { exact: true });
+  await expect.element(link).toBeVisible();
+  expect(link.element().getAttribute('href') ?? '').not.toMatch(/javascript/i);
+  await expect.element(answers().getByRole('img')).not.toBeInTheDocument();
+});
+
+it('leaves modified clicks on an answer’s links to the browser', async () => {
+  const navigate = vi.fn();
+  const { chat } = createTestChat({ answer: () => 'See [the guide](/guide).' });
+  await render(<Docspot chat={chat} navigate={navigate} />);
+  await openChat();
+  await userEvent.keyboard('Where?{Enter}');
+  const link = answers().getByRole('link', { name: 'the guide' });
+  await expect.element(link).toBeVisible();
+  // Keeps the browser from opening a tab, once Docspot has seen the click.
+  const seen = vi.fn((event: Event) => {
+    const wasPrevented = event.defaultPrevented;
+    event.preventDefault();
+    return wasPrevented;
+  });
+  addEventListener('click', seen);
+  onTestFinished(() => removeEventListener('click', seen));
+  await link.click({ modifiers: [modifier] });
+  expect(seen).toHaveReturnedWith(false);
+  expect(navigate).not.toHaveBeenCalled();
+});
+
+it('copies the question and the answer’s Markdown', async () => {
+  const writeText = vi
+    .spyOn(navigator.clipboard, 'writeText')
+    .mockResolvedValue();
+  const { chat } = createTestChat({ answer: () => 'Use **zoom**.' });
+  await render(<Docspot chat={chat} />);
+  await openChat();
+  await userEvent.keyboard('How do I zoom?{Enter}');
+  await panel().getByRole('button', { name: 'Copy answer' }).click();
+  await expect
+    .element(panel().getByRole('button', { name: 'Answer copied' }))
+    .toBeVisible();
+  await panel().getByRole('button', { name: 'Copy question' }).click();
+  expect(writeText.mock.calls).toEqual([['Use **zoom**.'], ['How do I zoom?']]);
+});
+
+it('describes a page a question names by its URL with `resolvePage`', async () => {
+  const { chat, requests } = createTestChat({ answer: () => 'Answer.' });
+  function AskButton() {
+    const { submitQuestion } = useDocspot();
+    return (
+      <button
+        type="button"
+        onClick={() => submitQuestion('How?', { page: { url: '/zoom' } })}
+      >
+        Ask about zoom
+      </button>
+    );
+  }
+  await render(
+    <Docspot.Root
+      chat={chat}
+      context={{ resolvePage: url => (url === '/zoom' ? guide : undefined) }}
+    >
+      <AskButton />
+      <Docspot.ChatPanel />
+    </Docspot.Root>
   );
-  const events = onEvent.mock.calls.map(([event]) => event);
-  const created = events.find(event => event.type === 'conversation.new');
-  const asked = events.find(event => event.question === 'Second');
-  expect(created.conversationId).toEqual(expect.any(String));
-  expect(created.conversationId).toBe(asked.conversationId);
+  await page.getByRole('button', { name: 'Ask about zoom' }).click();
+  await expect.element(answers().getByText('Answer.')).toBeVisible();
+  expect(requests[0]?.page).toEqual({
+    url: `${location.origin}/docs/guides/zoom`,
+    title: 'Zoom guide',
+  });
+});
+
+it('stops the answer when the site removes Docspot', async () => {
+  const { chat, nextRequest } = createTestChat();
+  const screen = await render(<Docspot chat={chat} />);
+  await openChat();
+  await userEvent.keyboard('How?{Enter}');
+  const { request } = await nextRequest();
+  expect(request.signal?.aborted).toBe(false);
+  await screen.unmount();
+  await vi.waitFor(() => expect(request.signal?.aborted).toBe(true));
+});
+
+it('offers the questions of a page opened mid-conversation, until one is asked', async () => {
+  const { chat, requests } = createTestChat({ answer: () => 'Answer.' });
+  const view = (page: DocspotPage) => (
+    <Docspot chat={chat} context={{ page }} />
+  );
+  const screen = await render(view({ url: '/install', title: 'Install' }));
+  await openChat();
+  await userEvent.keyboard('How do I install it?{Enter}');
+  await expect.element(answers().getByText('Answer.')).toBeVisible();
+  const suggestion = panel().getByRole('button', {
+    name: 'How do I zoom an image?',
+  });
+  await expect.element(suggestion).not.toBeInTheDocument();
+
+  await screen.rerender(view(guide));
+  await suggestion.click();
+  await expect.element(answers()).toHaveLength(2);
+  expect(requests[1]?.page?.title).toBe('Zoom guide');
+  await expect.element(suggestion).not.toBeInTheDocument();
+});
+
+it('attaches the page being read again in a new chat', async () => {
+  const { chat } = createTestChat({ answer: () => 'Answer.' });
+  await render(<Docspot chat={chat} context={{ page: guide }} />);
+  await openChat();
+  const remove = panel().getByRole('button', { name: 'Remove page context' });
+  await remove.click();
+  await expect.element(remove).not.toBeInTheDocument();
+  await composer().click();
+  await userEvent.keyboard('How?{Enter}');
+  await expect.element(answers().getByText('Answer.')).toBeVisible();
+  await expect.element(remove).not.toBeInTheDocument();
+  await panel().getByRole('button', { name: 'New chat' }).click();
+  await expect.element(remove).toBeVisible();
+});
+
+it('tells screen readers when an answer starts and when it is ready', async () => {
+  const { chat, nextRequest } = createTestChat();
+  await render(<Docspot chat={chat} />);
+  await openChat();
+  await userEvent.keyboard('How?{Enter}');
+  const reply = await nextRequest();
+  const status = (name: string) => panel().getByRole('status').getByText(name);
+  await expect.element(status('Answer in progress')).toBeInTheDocument();
+  reply.text('Like this.');
+  reply.end();
+  await expect.element(status('Answer ready')).toBeInTheDocument();
+});
+
+it('opens and moves through the chat switcher with the arrow keys', async () => {
+  const { chat } = createTestChat({ answer: () => 'Answer.' });
+  await render(<Docspot chat={chat} />);
+  await openChat();
+  await expect
+    .element(page.getByRole('button', { name: 'Ask AI', exact: true }))
+    .toHaveAttribute('aria-expanded', 'true');
+  await userEvent.keyboard('Alpha{Enter}');
+  await expect.element(answers().getByText('Answer.')).toBeVisible();
+  const switcher = panel().getByRole('button', { name: 'Switch chat, Alpha' });
+  (switcher.element() as HTMLElement).focus();
+  await userEvent.keyboard('{ArrowDown}');
+  const item = (name: string) =>
+    page.getByRole('menuitem', { name, exact: true });
+  await expect.element(item('Alpha')).toHaveFocus();
+  // It wraps around.
+  await userEvent.keyboard('{ArrowUp}');
+  await expect.element(item('Clear history…')).toHaveFocus();
+  await userEvent.keyboard('{ArrowDown}');
+  await expect.element(item('Alpha')).toHaveFocus();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(switcher).toHaveFocus();
+});
+
+it('names a page or a source without a title', async () => {
+  const { chat } = createTestChat({
+    answer: () => ({ text: 'Here.', sources: [{ url: '/zoom' }] }),
+  });
+  await render(<Docspot chat={chat} context={{ page: { url: '/install' } }} />);
+  await openChat();
+  await expect.element(panel().getByText('/install')).toBeVisible();
+  await userEvent.keyboard('Where?{Enter}');
+  await expect
+    .element(answers().getByRole('link', { name: 'Documentation' }))
+    .toHaveAttribute('href', '/zoom');
 });
