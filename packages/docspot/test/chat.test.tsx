@@ -1240,3 +1240,24 @@ it('replaces an answer that continues after a tool the reader answered', async (
   second.end();
   await expect.element(answers().getByText('Second answer')).toBeVisible();
 });
+
+it('leaves Enter to an input method composing text, then sends with it', async () => {
+  const { chat, requests } = createTestChat({ answer: () => 'Answer.' });
+  await render(<Docspot chat={chat} />);
+  await page.getByRole('button', { name: 'Ask AI' }).first().click();
+  const composer = panel().getByRole('textbox');
+  await composer.fill('検索');
+  // Browsers can't be driven through a real input method here.
+  composer.element().dispatchEvent(
+    new KeyboardEvent('keydown', {
+      key: 'Enter',
+      isComposing: true,
+      bubbles: true,
+      cancelable: true,
+    })
+  );
+  await expect.element(composer).toHaveValue('検索');
+  await userEvent.keyboard('{Enter}');
+  await expect.element(answers().getByText('Answer.')).toBeVisible();
+  expect(requests.map(request => request.question)).toEqual(['検索']);
+});

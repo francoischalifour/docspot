@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
 
@@ -487,4 +487,36 @@ it('adds to what another tab just saved, before hearing of it', async () => {
   expect(
     readSaved('recent-pages').map((saved: { title: string }) => saved.title)
   ).toEqual(['HTTP API', 'Visited elsewhere']);
+});
+
+it('keeps the newest conversations when storage is full', async () => {
+  const { chat } = createTestChat({ answer: () => 'Answer.' });
+  await render(<Docspot chat={chat} history />);
+  const log = page.getByRole('log');
+  const composer = page.getByRole('complementary').getByRole('textbox');
+  await page.getByRole('button', { name: 'Ask AI' }).first().click();
+  await composer.fill(`Oldest ${'a'.repeat(4_000)}`);
+  await userEvent.keyboard('{Enter}');
+  await expect.element(log.getByText('Answer.')).toBeVisible();
+
+  // The site's own data takes the rest of the storage.
+  onTestFinished(() => localStorage.removeItem('site'));
+  let filler = '';
+  for (let size = 4_000_000; size >= 500; size = Math.floor(size / 2))
+    try {
+      localStorage.setItem('site', filler + 'x'.repeat(size));
+      filler += 'x'.repeat(size);
+    } catch {
+      // Too much; a smaller piece may fit.
+    }
+
+  await page.getByRole('button', { name: 'New chat' }).click();
+  await composer.fill(`Newest ${'b'.repeat(2_000)}`);
+  await userEvent.keyboard('{Enter}');
+  await expect.element(log.getByText('Answer.')).toBeVisible();
+  await vi.waitFor(() => {
+    const saved = JSON.stringify(readSaved('conversations'));
+    expect(saved).toContain('Newest');
+    expect(saved).not.toContain('Oldest');
+  });
 });
