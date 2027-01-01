@@ -10,13 +10,13 @@ export function SearchFooter() {
     <footer className="docspot-search-footer">
       <div data-docspot-hints="" aria-hidden="true" className="docspot-hints">
         <span>
-          <Kbd keys={['esc']} />{' '}
+          <Kbd keys={['escape']} />{' '}
           {search.rawQuery ? messages.toClear : messages.toClose}
         </span>
         <span>
           <span className="docspot-kbd-pair">
-            <Kbd keys={['up']} />
-            <Kbd keys={['down']} />
+            <Kbd keys={['arrowup']} />
+            <Kbd keys={['arrowdown']} />
           </span>
           {messages.toNavigate}
         </span>

@@ -91,7 +91,7 @@ export function hasMessageContent(
   );
 }
 
-/** Whether the reader stopped this answer before it finished. */
+/** Whether this answer ended before it finished: stopped, or cut off. */
 export function isStopped(message: UIMessage | undefined) {
   return (
     (message?.metadata as Record<string, unknown> | undefined)?.stopped === true

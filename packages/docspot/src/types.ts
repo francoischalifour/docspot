@@ -72,7 +72,8 @@ export type DocspotItem = {
   keywords?: string[];
   /**
    * The keys that run it outside search, as `aria-keyshortcuts` writes them,
-   * such as `Meta+S` or `Shift+Meta+Z`. Shown beside its title.
+   * such as `Meta+S`, with `Mod` for ⌘ or Ctrl, as in `Shift+Mod+Z`. Shown
+   * beside its title.
    */
   shortcut?: string;
   /** Replaces the preview's title and description. May suspend. */

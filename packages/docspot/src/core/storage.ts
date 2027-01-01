@@ -4,6 +4,7 @@ const VERSION = 1;
 const RECENT_PAGE_LIMIT = 5;
 const CONVERSATION_LIMIT = 20;
 const QUESTION_LIMIT = 50;
+const DELETED_LIMIT = 100;
 
 export type StoredPage = {
   url: string;
@@ -29,37 +30,50 @@ export type StoredConversation = {
   messages: StoredMessage[];
 };
 
+/** The panel as last used in any tab, which is how a new tab starts. */
 export type PanelState = {
   open: boolean;
   conversationId: string | null;
-  draft: string;
   width?: number;
 };
 
 export const defaultPanelState: PanelState = {
   open: false,
   conversationId: null,
-  draft: '',
+};
+
+/** The panel in this tab, kept through reloads apart from other tabs. */
+export type TabState = {
+  open: boolean;
+  conversationId: string | null;
+  draft: string;
 };
 
 type Store<T> = {
   get: () => T;
   set: (update: T | ((current: T) => T)) => void;
+  /** Takes over what another tab wrote, without waiting for its event. */
+  refresh: () => void;
   subscribe: (listener: () => void) => () => void;
 };
 
+type StorageArea = 'local' | 'session';
+
 type StoreOptions<T> = {
-  /** Persists under this localStorage key; null keeps state in memory. */
+  /** Persists under this key; null keeps state in memory. */
   key: string | null;
+  /** `local` is shared by every tab; `session` belongs to this one. */
+  area?: StorageArea;
   fallback: T;
   parse: (value: unknown) => T | null;
   /** Makes a smaller value when storage is full, or null to give up. */
   shrink?: (value: T) => T | null;
 };
 
-function getStorage(): Storage | null {
+function getStorage(area: StorageArea = 'local'): Storage | null {
   try {
-    return typeof window === 'undefined' ? null : window.localStorage;
+    if (typeof window === 'undefined') return null;
+    return area === 'local' ? window.localStorage : window.sessionStorage;
   } catch {
     // Access throws where site data is blocked.
     return null;
@@ -68,6 +82,7 @@ function getStorage(): Storage | null {
 
 function createStore<T>({
   key,
+  area,
   fallback,
   parse,
   shrink,
@@ -75,13 +90,13 @@ function createStore<T>({
   const listeners = new Set<() => void>();
   let value = fallback;
   let loaded = false;
+  // What storage last held, to notice another tab's changes. A write that
+  // fails leaves it, so memory keeps what storage couldn't.
+  let stored: string | null = null;
 
-  function read(): T {
-    const storage = key ? getStorage() : null;
-    if (!storage || !key) return fallback;
+  function parseRecord(raw: string | null): T {
+    if (raw === null) return fallback;
     try {
-      const raw = storage.getItem(key);
-      if (raw === null) return fallback;
       const record: unknown = JSON.parse(raw);
       if (
         !record ||
@@ -97,16 +112,30 @@ function createStore<T>({
     }
   }
 
+  /** Takes over what storage holds if it changed, and returns whether it did. */
+  function refresh() {
+    loaded = true;
+    const storage = key ? getStorage(area) : null;
+    if (!storage || !key) return false;
+    const current = storage.getItem(key);
+    if (current === stored) return false;
+    stored = current;
+    value = parseRecord(current);
+    return true;
+  }
+
   function write(next: T) {
-    const storage = key ? getStorage() : null;
+    const storage = key ? getStorage(area) : null;
     if (!storage || !key) return;
     let candidate: T | null = next;
     while (candidate !== null) {
       try {
-        storage.setItem(
-          key,
-          JSON.stringify({ version: VERSION, value: candidate })
-        );
+        const serialized = JSON.stringify({
+          version: VERSION,
+          value: candidate,
+        });
+        storage.setItem(key, serialized);
+        stored = serialized;
         return;
       } catch {
         // Quota exceeded: keep the newest records that fit.
@@ -120,25 +149,26 @@ function createStore<T>({
   }
 
   function onStorage(event: StorageEvent) {
-    if (event.storageArea && event.storageArea !== getStorage()) return;
+    if (event.storageArea && event.storageArea !== getStorage(area)) return;
     if (event.key !== key && event.key !== null) return;
-    value = read();
-    notify();
+    if (refresh()) notify();
   }
 
   function get() {
-    if (!loaded && typeof window !== 'undefined') {
-      loaded = true;
-      value = read();
-    }
+    if (!loaded && typeof window !== 'undefined') refresh();
     return value;
   }
 
   return {
     get,
     onStorage,
+    refresh() {
+      if (refresh()) notify();
+    },
     set(update) {
-      const current = get();
+      // Another tab may have written since; its event can still be on its way.
+      refresh();
+      const current = value;
       const next =
         typeof update === 'function'
           ? (update as (current: T) => T)(current)
@@ -261,11 +291,7 @@ function parseConversations(value: unknown): StoredConversation[] | null {
 function parsePanel(value: unknown): PanelState | null {
   if (!isRecord(value)) return null;
   return {
-    open: value.open === true,
-    conversationId: isString(value.conversationId)
-      ? value.conversationId
-      : null,
-    draft: isString(value.draft) ? value.draft : '',
+    ...parseActive(value),
     width:
       typeof value.width === 'number' && Number.isFinite(value.width)
         ? value.width
@@ -273,11 +299,32 @@ function parsePanel(value: unknown): PanelState | null {
   };
 }
 
+function parseActive(value: Record<string, unknown>) {
+  return {
+    open: value.open === true,
+    conversationId: isString(value.conversationId)
+      ? value.conversationId
+      : null,
+  };
+}
+
+function parseTab(value: unknown): TabState | null {
+  if (!isRecord(value)) return null;
+  return {
+    ...parseActive(value),
+    draft: isString(value.draft) ? value.draft : '',
+  };
+}
+
 export type DocspotStores = {
   sync: () => (() => void) | undefined;
   recentPages: Store<StoredPage[]>;
   conversations: Store<StoredConversation[]>;
+  /** Conversations deleted in any tab, for one still open in another. */
+  deletedConversations: Store<string[]>;
   panel: Store<PanelState>;
+  /** Null until this tab uses chat. */
+  tab: Store<TabState | null>;
 };
 
 export function createStores({
@@ -307,6 +354,17 @@ export function createStores({
       fallback: defaultPanelState,
       parse: parsePanel,
     }),
+    deletedConversations: createStore<string[]>({
+      key: key('deleted-conversations'),
+      fallback: [],
+      parse: value => (isStringArray(value) ? value : null),
+    }),
+    tab: createStore<TabState | null>({
+      key: key('tab'),
+      area: 'session',
+      fallback: null,
+      parse: parseTab,
+    }),
   };
   return {
     ...stores,
@@ -329,13 +387,59 @@ export function addRecentPage(pages: StoredPage[], page: StoredPage) {
   );
 }
 
-/** Saves a conversation at the front, replacing earlier copies of it. */
+/** Remembers deleted conversations, the most recent first. */
+export function addDeleted(deleted: string[], ids: string[]) {
+  return [...new Set([...ids, ...deleted])].slice(0, DELETED_LIMIT);
+}
+
+/** Each question with the replies that follow it. */
+function splitTurns(messages: StoredMessage[]) {
+  const turns: StoredMessage[][] = [];
+  for (const message of messages) {
+    const turn = turns.at(-1);
+    if (message.role === 'user' || !turn) turns.push([message]);
+    else turn.push(message);
+  }
+  return turns;
+}
+
+function getAskedAt([question]: StoredMessage[]) {
+  const metadata = question?.metadata;
+  return isRecord(metadata) && isString(metadata.askedAt)
+    ? metadata.askedAt
+    : '';
+}
+
+/**
+ * The conversation with the questions another tab asked in it meanwhile,
+ * which only its saved copy has, in the order they were asked.
+ */
+function mergeTurns(messages: StoredMessage[], saved: StoredMessage[]) {
+  const ids = new Set(messages.map(message => message.id));
+  const added = splitTurns(saved).filter(
+    ([question]) => question?.role === 'user' && !ids.has(question.id)
+  );
+  if (!added.length) return messages;
+  const turns = splitTurns(messages);
+  for (const turn of added) {
+    const askedAt = getAskedAt(turn);
+    const next = turns.findIndex(other => getAskedAt(other) > askedAt);
+    turns.splice(next < 0 ? turns.length : next, 0, turn);
+  }
+  return turns.flat();
+}
+
+/** Saves a conversation at the front, merged with its earlier copy. */
 export function addConversation(
   conversations: StoredConversation[],
   conversation: StoredConversation
 ) {
+  const saved = conversations.find(item => item.id === conversation.id);
+  const messages = saved
+    ? mergeTurns(conversation.messages, saved.messages)
+    : conversation.messages;
   return [
-    { ...conversation, messages: recentMessages(conversation.messages) },
+    { ...conversation, messages: recentMessages(messages) },
     ...conversations.filter(item => item.id !== conversation.id),
   ].slice(0, CONVERSATION_LIMIT);
 }
@@ -345,7 +449,8 @@ export type DocspotHistoryImport = {
   id?: string;
   recentPages?: StoredPage[];
   conversations?: StoredConversation[];
-  panel?: Partial<PanelState>;
+  /** `draft` is left for the tab that imports it. */
+  panel?: Partial<PanelState & TabState>;
 };
 
 /**
@@ -359,24 +464,27 @@ export function importDocspotHistory({
   conversations,
   panel,
 }: DocspotHistoryImport): boolean {
-  const storage = getStorage();
-  if (!storage) return false;
+  if (!getStorage()) return false;
   const namespace = getNamespace(id);
   let imported = false;
-  function seed(name: string, value: unknown) {
+  function seed(name: string, value: unknown, area?: StorageArea) {
+    const storage = getStorage(area);
     const key = `${namespace}:${name}`;
     try {
-      if (storage!.getItem(key) !== null) return;
-      storage!.setItem(key, JSON.stringify({ version: VERSION, value }));
+      if (storage?.getItem(key) !== null) return false;
+      storage.setItem(key, JSON.stringify({ version: VERSION, value }));
       imported = true;
+      return true;
     } catch {
       // Unavailable or full storage leaves history empty.
+      return false;
     }
   }
   if (recentPages?.length)
     seed('recent-pages', parseRecentPages(recentPages) ?? []);
   if (conversations?.length)
     seed('conversations', parseConversations(conversations) ?? []);
-  if (panel) seed('panel', parsePanel({ ...defaultPanelState, ...panel }));
+  if (panel && seed('panel', parsePanel(panel)) && panel.draft)
+    seed('tab', parseTab(panel), 'session');
   return imported;
 }

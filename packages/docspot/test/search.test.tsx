@@ -11,7 +11,7 @@ import {
   useDocspot,
 } from '@/index';
 import { chatGptHandoff, claudeHandoff } from '@/handoffs';
-import { results, wait } from '@test/fixtures';
+import { collectReportedErrors, results, wait } from '@test/fixtures';
 import { createTestChat } from '@test/testing';
 
 const modifier = navigator.platform.includes('Mac') ? 'Meta' : 'Control';
@@ -537,6 +537,43 @@ it('reports failures, retries, and recovers from no matches', async () => {
     .element(page.getByText('No results for “nothing”'))
     .toBeVisible();
   await expect.element(page.getByText('Try a different term.')).toBeVisible();
+});
+
+it('says when nothing matches or search fails, beside what is offered for any query', async () => {
+  const { chat } = createTestChat();
+  await render(
+    <Docspot
+      search={({ query }) => {
+        if (query === 'offline') throw new Error('offline');
+        return [];
+      }}
+      chat={chat}
+      items={[{ id: 'mode', title: 'Offline mode', action: () => {} }]}
+      handoffs={[claudeHandoff()]}
+    />
+  );
+  await openSearch('Search or ask docs');
+  await userEvent.keyboard('nothing');
+  await expect
+    .element(page.getByText('No results for “nothing”'))
+    .toBeVisible();
+  await expect.element(page.getByText('0 results')).toBeInTheDocument();
+  // These docs' own AI comes before asking elsewhere.
+  await expect
+    .element(page.getByRole('option', { name: /Ask AI/ }))
+    .toHaveAttribute('aria-selected', 'true');
+  await expect
+    .element(page.getByRole('option', { name: /Ask Claude/ }))
+    .toBeVisible();
+
+  await userEvent.fill(searchInput(), 'offline');
+  await expect.element(page.getByText('Search is unavailable')).toBeVisible();
+  await expect
+    .element(page.getByRole('button', { name: 'Try again' }))
+    .toBeVisible();
+  await expect
+    .element(page.getByRole('option', { name: /Offline mode/ }))
+    .toBeVisible();
 });
 
 it('clears with Escape, closes with a second Escape, and restores focus', async () => {
@@ -1125,4 +1162,29 @@ it('does not let an old navigation close a reopened controlled search', async ()
   finish();
   await navigation;
   expect(props.onSearchOpenChange).not.toHaveBeenCalled();
+});
+
+it('lists results when a handoff, analytics, or preloading throws', async () => {
+  const errors = collectReportedErrors();
+  const fail = (message: string) => () => {
+    throw new Error(message);
+  };
+  await render(
+    <Docspot
+      search={createSearch(() => results, { preload: fail('preload') })}
+      handoffs={[fail('handoff'), chatGptHandoff()]}
+      onEvent={fail('analytics')}
+    />
+  );
+  await openSearch();
+  await userEvent.keyboard('http');
+  await expect
+    .element(page.getByRole('option', { name: /HTTP API/ }))
+    .toBeVisible();
+  await expect
+    .element(page.getByRole('option', { name: /ChatGPT/ }))
+    .toBeVisible();
+  expect(new Set(errors.map(error => (error as Error).message))).toEqual(
+    new Set(['preload', 'handoff', 'analytics'])
+  );
 });

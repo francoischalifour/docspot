@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
 
@@ -345,3 +345,270 @@ it('retains the last 50 questions with their replies without shortening the live
     .element(page.getByRole('button', { name: 'Switch chat, Question 0' }))
     .toBeVisible();
 });
+
+/** Writes a record as another tab does, which tells this one later or never. */
+function writeElsewhere(name: string, value: unknown) {
+  localStorage.setItem(
+    'docspot:' + name,
+    JSON.stringify({ version: 1, value })
+  );
+}
+
+function readSaved(name: string) {
+  return JSON.parse(localStorage.getItem('docspot:' + name)!).value;
+}
+
+it('keeps a question whose answer a reload interrupts, to retry', async () => {
+  const { chat, nextRequest } = createTestChat();
+  const view = <Docspot chat={chat} history />;
+  const screen = await render(view);
+  await page.getByRole('button', { name: 'Ask AI' }).first().click();
+  await userEvent.keyboard('Interrupted question{Enter}');
+  const reply = await nextRequest();
+  reply.text('Partial');
+  await expect.element(page.getByText('Partial')).toBeVisible();
+  // A reload runs no cleanup, so it finds only what is saved by now.
+  const saved = localStorage.getItem('docspot:conversations')!;
+  const panel = localStorage.getItem('docspot:panel')!;
+  await screen.unmount();
+  localStorage.setItem('docspot:conversations', saved);
+  localStorage.setItem('docspot:panel', panel);
+
+  await render(view);
+  const log = page.getByRole('log');
+  await expect.element(log.getByText('Interrupted question')).toBeVisible();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  const retried = await nextRequest();
+  expect(retried.request.question).toBe('Interrupted question');
+  retried.text('Complete answer');
+  retried.end();
+  await expect.element(log.getByText('Complete answer')).toBeVisible();
+});
+
+it.each([
+  { when: 'before its text', partial: undefined },
+  { when: 'partway', partial: 'Partial' },
+])('offers to retry an answer a reload cuts off $when', async ({ partial }) => {
+  const { chat, nextRequest } = createTestChat();
+  const view = <Docspot chat={chat} history />;
+  const screen = await render(view);
+  await page.getByRole('button', { name: 'Ask AI' }).first().click();
+  await userEvent.keyboard('Cut off{Enter}');
+  const reply = await nextRequest();
+  if (partial) {
+    reply.text(partial);
+    await expect.element(page.getByText(partial)).toBeVisible();
+  } else {
+    reply.tool('searchDocs', { query: 'ports' });
+    await expect.element(page.getByText('Searching for “ports”')).toBeVisible();
+  }
+  // A page going away loses its connection, and saves what it has.
+  reply.cut();
+  await expect.element(page.getByRole('alert')).toBeVisible();
+  await screen.unmount();
+
+  await render(view);
+  const log = page.getByRole('log');
+  await expect.element(log.getByText('Stopped', { exact: true })).toBeVisible();
+  await expect.element(log.getByText('Answer ready')).not.toBeInTheDocument();
+  await log
+    .getByRole('button', { name: partial ? 'Retry answer' : 'Try again' })
+    .click();
+  const retried = await nextRequest();
+  expect(retried.request.question).toBe('Cut off');
+  retried.text('Complete answer');
+  retried.end();
+  await expect.element(log.getByText('Complete answer')).toBeVisible();
+});
+
+it('keeps the saved answer until its retry completes', async () => {
+  const { chat, nextRequest } = createTestChat();
+  await render(<Docspot chat={chat} history />);
+  await page.getByRole('button', { name: 'Ask AI' }).first().click();
+  await userEvent.keyboard('Question{Enter}');
+  const first = await nextRequest();
+  first.text('First answer');
+  first.end();
+  await page.getByRole('button', { name: 'Retry answer' }).click();
+  const second = await nextRequest();
+  expect(JSON.stringify(readSaved('conversations'))).toContain('First answer');
+  second.text('Second answer');
+  second.end();
+  await vi.waitFor(() => {
+    const saved = JSON.stringify(readSaved('conversations'));
+    expect(saved).toContain('Second answer');
+    expect(saved).not.toContain('First answer');
+  });
+});
+
+it('merges a conversation continued in two tabs, in the order asked', async () => {
+  const { chat } = createTestChat({
+    answer: ({ question }) => 'About ' + question,
+  });
+  await render(<Docspot chat={chat} history />);
+  await page.getByRole('button', { name: 'Ask AI' }).first().click();
+  await userEvent.keyboard('One{Enter}');
+  await expect.element(page.getByText('About One')).toBeVisible();
+  const [conversation, ...others] = readSaved('conversations');
+  const askedAt = new Date().toISOString();
+  await vi.waitFor(() => expect(new Date().toISOString() > askedAt).toBe(true));
+  const text = (text: string) => [{ type: 'text', text }];
+  writeElsewhere('conversations', [
+    {
+      ...conversation,
+      messages: [
+        ...conversation.messages,
+        { id: 'q', role: 'user', parts: text('Two'), metadata: { askedAt } },
+        { id: 'a', role: 'assistant', parts: text('About Two') },
+      ],
+    },
+    ...others,
+  ]);
+  await userEvent.keyboard('Three{Enter}');
+  await expect.element(page.getByText('About Three')).toBeVisible();
+  await vi.waitFor(() =>
+    expect(
+      readSaved('conversations')[0].messages.flatMap(
+        (message: { parts: Array<{ text?: string }> }) =>
+          message.parts.flatMap(part => part.text ?? [])
+      )
+    ).toEqual(['One', 'About One', 'Two', 'About Two', 'Three', 'About Three'])
+  );
+});
+
+it('adds to what another tab just saved, before hearing of it', async () => {
+  await render(<Docspot search={search} navigate={() => {}} history />);
+  await openSearch();
+  writeElsewhere('recent-pages', [
+    { url: '/docs/elsewhere', title: 'Visited elsewhere' },
+  ]);
+  await userEvent.fill(searchInput(), 'http api');
+  await page.getByRole('option', { name: /HTTP API/ }).click();
+  expect(
+    readSaved('recent-pages').map((saved: { title: string }) => saved.title)
+  ).toEqual(['HTTP API', 'Visited elsewhere']);
+});
+
+it('keeps the newest conversations when storage is full', async () => {
+  const { chat } = createTestChat({ answer: () => 'Answer.' });
+  await render(<Docspot chat={chat} history />);
+  const log = page.getByRole('log');
+  const composer = page.getByRole('complementary').getByRole('textbox');
+  await page.getByRole('button', { name: 'Ask AI' }).first().click();
+  await composer.fill(`Oldest ${'a'.repeat(4_000)}`);
+  await userEvent.keyboard('{Enter}');
+  await expect.element(log.getByText('Answer.')).toBeVisible();
+
+  // The site's own data takes the rest of the storage.
+  onTestFinished(() => localStorage.removeItem('site'));
+  let filler = '';
+  for (let size = 4_000_000; size >= 500; size = Math.floor(size / 2))
+    try {
+      localStorage.setItem('site', filler + 'x'.repeat(size));
+      filler += 'x'.repeat(size);
+    } catch {
+      // Too much; a smaller piece may fit.
+    }
+
+  await page.getByRole('button', { name: 'New chat' }).click();
+  await composer.fill(`Newest ${'b'.repeat(2_000)}`);
+  await userEvent.keyboard('{Enter}');
+  await expect.element(log.getByText('Answer.')).toBeVisible();
+  await vi.waitFor(() => {
+    const saved = JSON.stringify(readSaved('conversations'));
+    expect(saved).toContain('Newest');
+    expect(saved).not.toContain('Oldest');
+  });
+});
+
+/** Tells this tab what `writeElsewhere` wrote, as the browser does. */
+function announce(name: string) {
+  window.dispatchEvent(
+    new StorageEvent('storage', {
+      key: 'docspot:' + name,
+      storageArea: localStorage,
+    })
+  );
+}
+
+it('keeps this tab’s draft and conversation through a reload, whatever another tab does', async () => {
+  const { chat } = createTestChat({
+    answer: ({ question }) => 'About ' + question,
+  });
+  const view = <Docspot chat={chat} history />;
+  const screen = await render(view);
+  await page.getByRole('button', { name: 'Ask AI' }).first().click();
+  await userEvent.keyboard('Mine{Enter}');
+  await expect.element(page.getByText('About Mine')).toBeVisible();
+  await userEvent.keyboard('Unsent');
+  const composer = page.getByRole('complementary').getByRole('textbox');
+  await expect.element(composer).toHaveValue('Unsent');
+
+  writeElsewhere('panel', { open: false, conversationId: 'theirs', draft: '' });
+  announce('panel');
+  await expect.element(composer).toHaveValue('Unsent');
+
+  await screen.unmount();
+  await render(view);
+  await expect.element(page.getByText('About Mine')).toBeVisible();
+  await expect.element(composer).toHaveValue('Unsent');
+});
+
+it('opens a new tab on the last conversation, without another tab’s draft', async () => {
+  const { chat } = createTestChat({ answer: () => 'Saved answer.' });
+  const view = <Docspot chat={chat} history />;
+  const screen = await render(view);
+  await page.getByRole('button', { name: 'Ask AI' }).first().click();
+  await userEvent.keyboard('Question{Enter}');
+  await expect.element(page.getByText('Saved answer.')).toBeVisible();
+  await userEvent.keyboard('Unsent');
+  await screen.unmount();
+  sessionStorage.clear();
+
+  await render(view);
+  await expect.element(page.getByText('Saved answer.')).toBeVisible();
+  await expect
+    .element(page.getByRole('complementary').getByRole('textbox'))
+    .toHaveValue('');
+});
+
+it.each(['hears of it at once', 'hears of it only as it saves'])(
+  'leaves a conversation deleted in another tab mid-answer, when it %s',
+  async when => {
+    const { chat, nextRequest } = createTestChat();
+    await render(<Docspot chat={chat} history />);
+    await page.getByRole('button', { name: 'Ask AI' }).first().click();
+    await userEvent.keyboard('Secret{Enter}');
+    const reply = await nextRequest();
+    reply.text('Partial');
+    await expect.element(page.getByText('Partial')).toBeVisible();
+    await userEvent.keyboard('Unsent');
+
+    const [conversation] = readSaved('conversations');
+    writeElsewhere('conversations', []);
+    writeElsewhere('deleted-conversations', [conversation.id]);
+    if (when === 'hears of it at once') {
+      announce('conversations');
+      announce('deleted-conversations');
+      await vi.waitFor(() => expect(reply.request.signal?.aborted).toBe(true));
+    } else reply.end();
+
+    await expect.element(page.getByText('Partial')).not.toBeInTheDocument();
+    const composer = page.getByRole('complementary').getByRole('textbox');
+    await expect.element(composer).toHaveValue('Unsent');
+    await expect.element(composer).toHaveFocus();
+    expect(readSaved('conversations')).toEqual([]);
+
+    // The new conversation saves as usual.
+    await userEvent.keyboard('{Enter}');
+    const next = await nextRequest();
+    next.text('Next answer');
+    next.end();
+    await vi.waitFor(() =>
+      expect(JSON.stringify(readSaved('conversations'))).toContain(
+        'Next answer'
+      )
+    );
+    expect(JSON.stringify(readSaved('conversations'))).not.toContain('Secret');
+  }
+);

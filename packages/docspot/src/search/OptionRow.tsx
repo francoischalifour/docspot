@@ -11,6 +11,7 @@ import {
   QuestionIcon,
   SectionIcon,
 } from '@/ui/icons';
+import { Kbd } from '@/ui/Kbd';
 import { SlotIcon } from '@/ui/SlotIcon';
 import { isExternalUrl } from '@/core/platform';
 import {
@@ -22,7 +23,6 @@ import {
 } from '@/search/model';
 import { Highlight } from '@/search/Highlight';
 import { BreadcrumbHighlight } from '@/search/BreadcrumbHighlight';
-import { Shortcut } from '@/search/Shortcut';
 
 /** Result icons are drawn larger than inline ones; see `.docspot-result-icon`. */
 const ROW_ICON_SIZE = 18;
@@ -119,7 +119,7 @@ function OptionRowContent({
             </span>
             {shortcut && (
               <span className="docspot-result-shortcut">
-                <Shortcut shortcut={shortcut} />
+                <Kbd variant="ghost" keys={shortcut.split('+')} />
               </span>
             )}
           </>

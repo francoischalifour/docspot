@@ -15,7 +15,6 @@ export function ConversationHeader() {
         conversations={conversation.conversations}
         messages={messages}
         onSelect={conversation.onSelectConversation}
-        onDeleteCurrent={conversation.deleteCurrent}
       />
       {conversation.chatMessages.length > 0 && (
         <IconButton
@@ -27,7 +26,7 @@ export function ConversationHeader() {
       )}
       <IconButton
         label={messages.hide}
-        shortcut={['esc']}
+        shortcut={['escape']}
         onClick={conversation.onClose}
       >
         {/* Slides away beside the page; closes when it covers the screen. */}

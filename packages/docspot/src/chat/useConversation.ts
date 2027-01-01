@@ -15,7 +15,6 @@ import { isRenderedToolRunning } from '@/chat/tools';
 import {
   type Session,
   ask as askSession,
-  discard,
   getQuestionPage,
   retry,
   stop,
@@ -40,7 +39,6 @@ export function useConversation(props: ConversationProps) {
     contextPage,
     onNavigate,
     toInternalUrl,
-    onNewConversation,
     holdFirstStep,
   } = props;
   const chat = session as Session;
@@ -150,11 +148,6 @@ export function useConversation(props: ConversationProps) {
     retryAnswer,
     addToolOutput,
     stop: () => stop(chat),
-    /** Deletes the open conversation and starts a new one. */
-    deleteCurrent: () => {
-      discard(chat);
-      onNewConversation();
-    },
   };
 }
 

@@ -1,7 +1,6 @@
 import type { ComponentProps } from 'react';
 
-import { Kbd } from '@/ui/Kbd';
-import { toAriaKeyShortcuts, toKbdKeys } from '@/core/shortcuts';
+import { TriggerKeys, getTriggerProps } from '@/core/triggerProps';
 import { type RenderProp, mergeProps, renderElement } from '@/ui/renderElement';
 import { useDocspotInternal } from '@/core/context';
 
@@ -23,27 +22,19 @@ export type ChatTriggerProps = Omit<
 export function ChatTrigger({ render, ...props }: ChatTriggerProps) {
   const { config, chat } = useDocspotInternal('Docspot.ChatTrigger');
   if (!config.canChat) return null;
-  const preload = () => {
-    if (config.preload) chat.preload();
-  };
-  const keys = toKbdKeys(config.shortcuts.chat);
   const own: ComponentProps<'button'> = {
-    type: 'button',
-    'aria-keyshortcuts': toAriaKeyShortcuts(config.shortcuts.chat),
+    ...getTriggerProps(
+      config.shortcuts.chat,
+      config.preload ? chat.preload : undefined
+    ),
     className: 'docspot-trigger docspot-chat-trigger',
-    onPointerEnter: preload,
-    // Touch has no hover; a press comes before its click.
-    onPointerDown: preload,
-    onFocus: preload,
     onClick: () => chat.toggle(),
     children: (
       <>
         <span className="docspot-trigger-text">
           {config.messages.trigger.chat}
         </span>
-        {keys && (
-          <Kbd aria-hidden="true" keys={keys} className="docspot-trigger-kbd" />
-        )}
+        <TriggerKeys shortcuts={config.shortcuts.chat} />
       </>
     ),
   };

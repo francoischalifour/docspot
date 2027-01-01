@@ -64,6 +64,8 @@ export type TestReply = {
   source: (source: TestSource) => void;
   /** Ends the answer. */
   end: () => void;
+  /** Loses the connection mid-answer, as a page being reloaded does. */
+  cut: () => void;
   /** Fails the request with an HTTP status, before anything streams. */
   fail: (status?: number) => void;
 };
@@ -123,6 +125,8 @@ function createReply(request: TestRequest) {
   if (request.signal?.aborted) abort();
   else request.signal?.addEventListener('abort', abort);
 
+  let cutConnection = () => {};
+
   /** Whether the answer can still be written; starts it on first use. */
   function open() {
     if (status === 'done') return false;
@@ -143,7 +147,14 @@ function createReply(request: TestRequest) {
         },
       });
       write({ type: 'start' });
-      resolveResponse(createUIMessageStreamResponse({ stream }));
+      const connection = new TransformStream<Uint8Array, Uint8Array>({
+        start(controller) {
+          cutConnection = () =>
+            controller.error(new TypeError('network error'));
+        },
+      });
+      const { body, headers } = createUIMessageStreamResponse({ stream });
+      resolveResponse(new Response(body!.pipeThrough(connection), { headers }));
     }
     return true;
   }
@@ -213,6 +224,11 @@ function createReply(request: TestRequest) {
       if (!open()) return;
       endStep();
       write({ type: 'finish' });
+      stop();
+    },
+    cut() {
+      if (!open()) return;
+      cutConnection();
       stop();
     },
     fail(failure = 500) {

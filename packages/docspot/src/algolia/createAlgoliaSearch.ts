@@ -103,6 +103,12 @@ function preconnect(origin: string) {
   document.head.append(link);
 }
 
+/**
+ * How long a host may take to answer before the next one is tried. Each
+ * later host gets this much longer, for readers on a slow connection.
+ */
+const HOST_TIMEOUT_MS = 5_000;
+
 async function queryAlgolia(
   appId: string,
   apiKey: string,
@@ -122,28 +128,31 @@ async function queryAlgolia(
     'x-algolia-api-key': apiKey,
   });
   let lastError: unknown;
-  for (const host of hosts) {
-    // Network errors and server errors try the next host.
-    const response = await fetch(
-      `https://${host}/1/indexes/*/queries?${credentials}`,
-      {
-        method: 'POST',
-        headers: { 'content-type': 'application/x-www-form-urlencoded' },
-        body: JSON.stringify(body),
-        signal,
-      }
-    ).catch((error: unknown) => {
+  for (const [attempt, host] of hosts.entries()) {
+    // Network errors, server errors, and silence try the next host.
+    try {
+      const response = await fetch(
+        `https://${host}/1/indexes/*/queries?${credentials}`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded' },
+          body: JSON.stringify(body),
+          signal: AbortSignal.any([
+            signal,
+            AbortSignal.timeout(HOST_TIMEOUT_MS * (attempt + 1)),
+          ]),
+        }
+      );
+      if (response.ok) return (await response.json()) as AlgoliaResponse;
+      lastError = new Error(
+        `Algolia search failed with status ${response.status}`
+      );
+      // Client errors, such as an invalid key, fail the same on every host.
+      if (response.status < 500) break;
+    } catch (error) {
       if (signal.aborted) throw error;
       lastError = error;
-      return null;
-    });
-    if (!response) continue;
-    if (response.ok) return (await response.json()) as AlgoliaResponse;
-    lastError = new Error(
-      `Algolia search failed with status ${response.status}`
-    );
-    // Client errors, such as an invalid key, fail the same on every host.
-    if (response.status < 500) break;
+    }
   }
   throw lastError;
 }

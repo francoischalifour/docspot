@@ -1416,6 +1416,11 @@
   border-bottom: 1px solid var(--docspot-border);
 }
 
+/* A long title truncates; the buttons beside it keep their size. */
+.docspot-chat-header > * {
+  flex-shrink: 0;
+}
+
 .docspot-startup-title {
   margin-inline: 0.5rem auto;
   font-weight: 500;
@@ -1431,6 +1436,7 @@
 }
 
 .docspot-switcher {
+  flex-shrink: 1;
   margin-inline-end: auto;
   min-width: 0;
 }
@@ -1962,6 +1968,19 @@
   background: transparent;
   color: var(--docspot-muted);
   cursor: pointer;
+}
+
+/* Easier to touch than it looks, without a taller composer. */
+@media (pointer: coarse) {
+  .docspot-context-chip-remove {
+    position: relative;
+  }
+
+  .docspot-context-chip-remove::after {
+    content: '';
+    position: absolute;
+    inset: -0.5rem;
+  }
 }
 
 .docspot-context-chip-remove:hover {

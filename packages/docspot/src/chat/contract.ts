@@ -30,7 +30,7 @@ export type ChatSessionOptions = {
   loadPage: DocspotLoadPage | undefined;
   /** Makes attached page URLs absolute for the request. */
   siteUrl: string | undefined;
-  /** Saves the conversation once an answer completes. */
+  /** Saves the conversation as a question is sent and its answer ends. */
   onSave: (conversation: StoredConversation) => void;
   onEvent: (event: DocspotEvent) => void;
 };
@@ -81,6 +81,8 @@ export type ChatRuntime = {
     source: DocspotQuestionSource
   ) => Promise<void>;
   stop: (session: ChatSession) => void;
+  /** Stops a deleted conversation without saving it again. */
+  discard: (session: ChatSession) => void;
   toConversation: (session: ChatSession) => StoredConversation | null;
   Conversation: ComponentType<
     Omit<ConversationProps, 'holdFirstStep' | 'tools'>

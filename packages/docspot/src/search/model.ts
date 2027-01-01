@@ -32,6 +32,8 @@ export type SearchOption = {
   | {
       kind: 'item';
       item: DocspotItem;
+      /** Sends the query elsewhere, so it is no match for it. */
+      isHandoff: boolean;
       /** The title as drawn, with the query's matches marked. */
       title: HighlightedText;
     }

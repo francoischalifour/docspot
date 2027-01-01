@@ -1,3 +1,5 @@
+import { onTestFinished, vi } from 'vitest';
+
 import type { DocspotResult } from '@/index';
 
 export const results: DocspotResult[] = [
@@ -41,4 +43,16 @@ export const results: DocspotResult[] = [
 
 export function wait(ms: number) {
   return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+/**
+ * Collects the errors a site's code throws, which Docspot reports as
+ * uncaught, and keeps them from failing the test. Call it in the test.
+ */
+export function collectReportedErrors() {
+  const errors: unknown[] = [];
+  const report = vi.spyOn(globalThis, 'reportError');
+  report.mockImplementation(error => void errors.push(error));
+  onTestFinished(() => report.mockRestore());
+  return errors;
 }

@@ -173,6 +173,28 @@ it('shows a shortcut beside its item', async () => {
   await expect.element(save.getByText('S', { exact: true })).toBeVisible();
 });
 
+it('draws an item’s keys as the reader’s keyboard and language label them', async () => {
+  const { list } = commands();
+  const isMac = navigator.platform.includes('Mac');
+  await render(
+    <Docspot
+      search={search}
+      messages={{ keys: { control: 'Strg' } }}
+      items={[{ ...list[1]!, shortcut: 'Mod+Alt+ArrowUp' }]}
+    />
+  );
+  await openSearch();
+  await userEvent.keyboard('save');
+  const save = actions().getByRole('option', { name: /Save the tree/ });
+  await expect
+    .element(save.getByText(isMac ? '⌘' : 'Strg', { exact: true }))
+    .toBeVisible();
+  await expect
+    .element(save.getByText(isMac ? '⌥' : 'Alt', { exact: true }))
+    .toBeVisible();
+  await expect.element(save.getByText('↑')).toBeVisible();
+});
+
 it('keeps actions out of recent pages and gives them no link to copy or open', async () => {
   const { list, runs } = commands();
   const writeText = vi

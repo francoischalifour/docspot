@@ -118,7 +118,7 @@ type Body = {
 <Docspot search={search} chat={chat} history syncUrl />
 ```
 
-Search offers to ask about the query: press <kbd>Tab</kbd>, choose the **Ask AI** row, or press <kbd>⌘J</kbd>. When the search response sets `prioritizeChat`, asking comes first.
+Search offers to ask about the query: press <kbd>Tab</kbd>, choose the **Ask AI** row, or press <kbd>⌘J</kbd>. When the search response sets `prioritizeChat`, or nothing else here matches, asking comes before [handoffs](#handoffs) and results.
 
 The default trigger opens search, which is the way into chat, so `<Docspot>` renders no separate chat button. For one, add a trigger where you place it, or a launcher that floats where the panel opens:
 
@@ -242,7 +242,7 @@ The methods keep their identity across renders, so they are safe in effect depen
 | `slots`        | Components that replace parts of the interface                                                                                                                      |
 | `locale`       | The interface's language, from `docspot/locale` or your own. See [Languages and text](#languages-and-text)                                                          |
 | `messages`     | Text that replaces the locale's, such as `assistant`, the name of who answers                                                                                       |
-| `onEvent`      | Receives interaction events, for analytics                                                                                                                          |
+| `onEvent`      | Receives interaction events, for analytics. Errors it throws are reported as uncaught, without stopping Docspot                                                     |
 
 ### Results and items
 
@@ -276,7 +276,7 @@ type DocspotItem = {
   icon?: ReactNode;
   description?: string; // Says what it does in the preview
   keywords?: string[]; // Other words that find it among `items`
-  shortcut?: string; // As aria-keyshortcuts writes it, such as "Meta+S"
+  shortcut?: string; // As aria-keyshortcuts writes it, such as "Mod+S", ⌘S or Ctrl S
   preview?: ComponentType<{ item: DocspotItem; query: string }>; // Replaces the preview's title and description
 };
 
@@ -330,7 +330,7 @@ import { recentItems } from 'docspot';
 
 ### Handoffs
 
-Handoffs send the query somewhere else, such as a general assistant. A handoff is a function that builds an item from the query and its results, `({ query, results }) => DocspotItem`, listed after the results once a query is typed. `docspot/handoffs` provides ChatGPT and Claude, with their icons and a preview of what they send:
+Handoffs send the query somewhere else, such as a general assistant. A handoff is a function that builds an item from the query and its results, `({ query, results }) => DocspotItem`, listed after the results once a query is typed. One that throws is left out, and its error is reported as uncaught. `docspot/handoffs` provides ChatGPT and Claude, with their icons and a preview of what they send:
 
 ```tsx
 import { chatGptHandoff, claudeHandoff } from 'docspot/handoffs';
@@ -367,7 +367,7 @@ const search = createAlgoliaSearch({
 
 Records can keep absolute URLs: results on `siteUrl` or the current origin open in place, and `navigate` receives their path, so preview deploys work too.
 
-It reads DocSearch-style records (`hierarchy.lvl0`…`lvl6`, `content`, `type`, `url`), groups results by their top-level section, keeps highlights and snippets (marked on whatever text `transformResult` returns), and lets chat lead when a question has no complete match. Requests go to the API over `fetch` as simple requests, without a CORS preflight, retrying other hosts on network and server errors. `preload` opens the connection.
+It reads DocSearch-style records (`hierarchy.lvl0`…`lvl6`, `content`, `type`, `url`), groups results by their top-level section, keeps highlights and snippets (marked on whatever text `transformResult` returns), and lets chat lead when a question has no complete match. Requests go to the API over `fetch` as simple requests, without a CORS preflight, trying the next host on network and server errors, or when one takes too long to answer. `preload` opens the connection.
 
 ### Algolia chat
 
@@ -781,15 +781,16 @@ The panel fills the screen on phones, floats over the page from 768 px, and dock
 
 With `history`, Docspot stores versioned, bounded records in `localStorage` under `docspot:` (or `docspot:<id>:` with `id`):
 
-| Record          | Contents                                                                        |
-| --------------- | ------------------------------------------------------------------------------- |
-| `recent-pages`  | The 5 most recently opened results                                              |
-| `conversations` | The 20 most recent conversations, each with its last 50 questions and replies   |
-| `panel`         | Whether chat was open, its active conversation, the unsent draft, and its width |
+| Record                  | Contents                                                                                        |
+| ----------------------- | ----------------------------------------------------------------------------------------------- |
+| `recent-pages`          | The 5 most recently opened results                                                              |
+| `conversations`         | The 20 most recent conversations, each with its last 50 questions and replies                   |
+| `deleted-conversations` | The ids of the 100 last deleted conversations, so no other tab saves one again                  |
+| `panel`                 | Whether chat was last open, its active conversation, and its width, for a new tab to start from |
 
 The active conversation keeps its full transcript until you switch conversations or reload. Saved and imported conversations keep the original title and the last 50 questions with their replies and tool calls. Each live conversation caches the five most recently used pages for context. Sections of the same page share one entry. Returning to an evicted page calls `loadPage` again.
 
-Invalid or outdated records are ignored. When storage is full, the oldest conversations are dropped; when it is unavailable, history lasts until the page reloads. Recent pages, saved conversation lists, draft text, and panel width update across tabs. Each tab keeps its active conversation and controls when its panel opens. Recent pages and conversations are cleared separately, and conversations can be deleted one by one.
+Invalid or outdated records are ignored. When storage is full, the oldest conversations are dropped; when it is unavailable, history lasts until the page reloads. Recent pages, saved conversation lists, and panel width update across tabs. Each tab keeps its own open panel, active conversation, and unsent draft, in `sessionStorage` under `docspot:tab`, so they last through reloads until the tab closes. Questions asked in the same conversation from two tabs are all saved, in the order asked. A question is saved as it is sent, so after a reload that interrupts its answer, the reader can try again. Recent pages and conversations are cleared separately, and conversations can be deleted one by one. A conversation deleted in one tab is gone from every tab: one that has it open stops its answer and starts a new conversation, keeping the draft.
 
 A reload restores an open panel on screens at least 768 px wide. On smaller screens it starts closed.
 
@@ -842,6 +843,7 @@ Docspot gets ready before it's needed, so the first open and the first query don
 - Once the page has loaded and the browser is idle, the search dialog and chat load, and the search function's `preload` runs. A reader saving data or on a slow connection skips this.
 - They also load when a trigger is hovered, pressed, or focused, and when the modifier of a shortcut, such as ⌘ or Ctrl, is pressed before it. Opening search runs `preload` too.
 - Once loaded, the dialog opens in the same frame. Opened sooner, it keeps what is typed while it loads.
+- Code that fails to load, such as offline or after a new deploy, is tried again once. If that fails too, the page stays as it is, the error is reported as uncaught, for your monitoring to see, and opening search or chat again retries.
 - A query search opens with, from `?q=` or `openSearch(query)`, is searched while the dialog loads.
 - `createMiniSearchSearch` loads and builds its index on `preload`, and `createAlgoliaSearch` opens its connection. Algolia requests skip the CORS preflight.
 

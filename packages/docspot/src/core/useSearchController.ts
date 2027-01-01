@@ -12,7 +12,7 @@ import {
   searchDialogFrameLoader,
   warnMissing,
 } from '@/core/context';
-import { isElementVisible, useIdlePreload } from '@/core/platform';
+import { isElementVisible, runSiteCode, useIdlePreload } from '@/core/platform';
 import type { TriggerRegistry } from '@/core/useTriggerRegistry';
 import { writeSearchQuery } from '@/core/url';
 
@@ -175,12 +175,16 @@ export function useSearchController(
     if (next !== queryRef.current) props.onQueryChange?.(next);
   }
 
+  function prepareSearch() {
+    runSiteCode(() => search?.preload?.());
+  }
+
   function open(opener?: HTMLElement, initialQuery = '') {
     if (!canSearch) {
       warnMissing('search');
       return;
     }
-    search?.preload?.();
+    prepareSearch();
     clearTimeout(queryWriteRef.current);
     replaceQuery(initialQuery);
     // An external change is applied by the effect below; bump it here too
@@ -282,7 +286,7 @@ export function useSearchController(
     };
     if (open) {
       // Docspot's own requests preloaded already; a parent's didn't.
-      if (!requested) search?.preload?.();
+      if (!requested) prepareSearch();
       const outside = outsideFocusRef.current;
       restoreFocusRef.current =
         transition.restoreFocus === undefined
@@ -344,7 +348,7 @@ export function useSearchController(
       search
         ? () => {
             void searchDialogFrameLoader.load().catch(() => {});
-            search.preload?.();
+            prepareSearch();
           }
         : undefined,
     [search]

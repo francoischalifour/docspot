@@ -1,15 +1,11 @@
-import { type ComponentProps, Suspense, lazy } from 'react';
+import { type ComponentProps, Suspense } from 'react';
 
 import {
   type ChatController,
   chatFrameLoader,
   useDocspotInternal,
 } from '@/core/context';
-import { useTypedText } from '@/core/platform';
-
-const LazyChatPanelFrame = /* @__PURE__ */ lazy(() =>
-  chatFrameLoader.load().then(module => ({ default: module.ChatPanelFrame }))
-);
+import { useModule, useTypedText } from '@/core/platform';
 
 /**
  * `<aside>` props, including `ref`, except its content, `id`, and `hidden`,
@@ -34,15 +30,28 @@ export type ChatPanelProps = Omit<
 export function ChatPanel(props: ChatPanelProps) {
   const { config, chat } = useDocspotInternal('Docspot.ChatPanel');
   if (!config.canChat) return null;
-  // The frame loads with chat, so pages without chat never load it. Once
-  // loaded, it renders in the same frame; lazy would wait one.
-  const Frame = chatFrameLoader.get()?.ChatPanelFrame ?? LazyChatPanelFrame;
+  // The frame loads with chat, so pages without chat never load it.
+  return <LoadedChatPanel {...props} chat={chat} />;
+}
+
+function LoadedChatPanel({
+  chat,
+  ...props
+}: ChatPanelProps & { chat: ChatController }) {
+  const loaded = useModule(chatFrameLoader, chat.isOpen, error => {
+    // Loading ahead fails quietly; opening chat loads it again.
+    if (!chat.isOpen) return;
+    reportError(error);
+    chat.close();
+  });
   return (
     <>
       {chat.keepsTyping && <TypedDraft chat={chat} />}
-      <Suspense>
-        <Frame {...props} />
-      </Suspense>
+      {loaded && (
+        <Suspense>
+          <loaded.ChatPanelFrame {...props} />
+        </Suspense>
+      )}
     </>
   );
 }

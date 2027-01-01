@@ -48,6 +48,17 @@ export default defineConfig({
         ) => {
           await context.page.emulateMedia(options);
         },
+        /** Fails the requests for a file, as offline or after a new deploy. */
+        failRequests: async (context: BrowserCommandContext, file: string) => {
+          await context.page.route(`**/${file}*`, route => route.abort());
+        },
+        /** Lets the requests `failRequests` stopped through again. */
+        restoreRequests: async (
+          context: BrowserCommandContext,
+          file: string
+        ) => {
+          await context.page.unroute(`**/${file}*`);
+        },
         /** Turns the real mouse wheel over an element by its role and name. */
         wheel: async (
           context: BrowserCommandContext,

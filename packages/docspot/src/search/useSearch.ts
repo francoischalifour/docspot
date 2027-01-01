@@ -18,7 +18,12 @@ import {
 } from 'react';
 
 import { type ChatRequest, useDocspotInternal } from '@/core/context';
-import { hasModifierKey, isCommandKey, isExternalUrl } from '@/core/platform';
+import {
+  hasModifierKey,
+  isCommandKey,
+  isExternalUrl,
+  runSiteCode,
+} from '@/core/platform';
 import { isCommandShortcut, matchesAny } from '@/core/shortcuts';
 import { addRecentPage } from '@/core/storage';
 import { getSuggestions } from '@/ui/getSuggestions';
@@ -161,6 +166,8 @@ export function useSearch() {
       ? []
       : stores.recentPages.get().filter(page => !isExternalUrl(page.url));
     let sections: ItemSection[];
+    // The first section that sends the query elsewhere.
+    let handoffsStart = Infinity;
     let results: DocspotResult[] = [];
     let prioritizeChat = false;
     const labels = {
@@ -198,17 +205,26 @@ export function useSearch() {
         config.emit({ type: 'search.error', query: trimmed, error });
       }
       const seen = { urls: new Set<string>(), itemIds: new Set<string>() };
-      sections = [
-        ...groupEntries([...matched, ...results], labels, seen, toLocalUrl),
+      sections = groupEntries(
+        [...matched, ...results],
+        labels,
+        seen,
+        toLocalUrl
+      );
+      handoffsStart = sections.length;
+      sections.push(
         // Handoffs follow the results they can link to, which keep the
         // provider's URLs for elsewhere.
         ...groupEntries(
-          config.handoffs.map(handoff => handoff({ query: trimmed, results })),
+          config.handoffs.flatMap(
+            handoff =>
+              runSiteCode(() => handoff({ query: trimmed, results })) ?? []
+          ),
           { result: labels.result, item: messages.search.handoffs },
           seen,
           toLocalUrl
-        ),
-      ];
+        )
+      );
     } else {
       const recentUrls = new Set(recentPages.map(page => page.url));
       const defaults = config.defaultItems;
@@ -267,6 +283,7 @@ export function useSearch() {
                       id: `item:${entry.id}`,
                       kind: 'item',
                       item: entry,
+                      isHandoff: index >= handoffsStart,
                       title: highlightTerms(entry.title, terms),
                       query: trimmed,
                       sourceLabel: section.label,
@@ -314,7 +331,8 @@ export function useSearch() {
             ],
       onSelect: select,
     };
-    return conversation || prioritizeChat
+    // With nothing found here, asking these docs comes before asking elsewhere.
+    return conversation || prioritizeChat || handoffsStart === 0
       ? [askSource, ...resultSources]
       : [...resultSources, askSource];
   }
@@ -340,14 +358,17 @@ export function useSearch() {
   const activeItem =
     state.activeItemId === null ? undefined : items[state.activeItemId];
   const currentItems = items.filter(item => item.query === query);
-  const isListed = (item: SearchOption) => item.kind !== 'ask';
+  // Asking here or elsewhere is offered for any query, found or not.
+  const isListed = (item: SearchOption) =>
+    item.kind === 'result' || (item.kind === 'item' && !item.isHandoff);
   const pageItems = currentItems.filter(isListed);
   const isLoading = state.status === 'loading' || state.status === 'stalled';
   // While loading, the previous results stay until the new ones arrive.
+  const hasError = errorQuery === query;
+  // A failed search says so, even beside the site's own matching items.
   const hasVisiblePages = isLoading
     ? items.some(isListed)
-    : pageItems.length > 0;
-  const hasError = errorQuery === query;
+    : !hasError && pageItems.length > 0;
   const canNavigate = activeItem?.query === query;
   const inputProps = autocomplete.getInputProps({ inputElement });
 
