@@ -148,6 +148,8 @@ it('asks, toggles chat, and closes the panel with a remapped chat shortcut on an
   await expect.element(composer()).toHaveFocus();
   await userEvent.keyboard(`{${modifier}>}i{/${modifier}}`);
   await expect.element(panel()).not.toBeInTheDocument();
+  const launcher = page.getByRole('button', { name: 'Ask AI' }).last();
+  await expect.element(launcher).toHaveFocus();
 
   // Ctrl+I on a Russian layout types “ш”; Dvorak's I, in QWERTY's C
   // position, types “i”.

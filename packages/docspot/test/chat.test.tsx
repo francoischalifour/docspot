@@ -845,11 +845,17 @@ it('stays where the reader scrolled while an answer streams, until they jump bac
       panel().element().getBoundingClientRect().top + 120
     )
   );
-  const top = answer.element().getBoundingClientRect().top;
+  // The wheel can scroll over several frames.
+  let top: number;
+  await vi.waitFor(async () => {
+    top = answer.element().getBoundingClientRect().top;
+    await wait(50);
+    expect(answer.element().getBoundingClientRect().top).toBe(top);
+  });
   paragraphs(6, 30);
   await expect.element(answer).toHaveTextContent('Paragraph 30');
   expect(
-    Math.abs(answer.element().getBoundingClientRect().top - top)
+    Math.abs(answer.element().getBoundingClientRect().top - top!)
   ).toBeLessThan(2);
 
   paragraphs(31, 59);

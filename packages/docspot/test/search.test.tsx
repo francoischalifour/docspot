@@ -1286,8 +1286,13 @@ it.each([{ saveData: true }, { effectiveType: 'slow-2g' }])(
         <Docspot.SearchDialog />
       </Docspot.Root>
     );
-    // Idle callbacks run in order, so Docspot's would have run by then.
-    await new Promise(resolve => requestIdleCallback(resolve));
+    // Callbacks run in order, so Docspot's would have run by then. Safari
+    // has no idle callbacks, so Docspot uses a timer there.
+    await new Promise<unknown>(resolve =>
+      'requestIdleCallback' in window
+        ? requestIdleCallback(resolve)
+        : setTimeout(resolve)
+    );
     expect(preload).not.toHaveBeenCalled();
     await userEvent.keyboard('/');
     await expect.element(searchInput()).toHaveFocus();

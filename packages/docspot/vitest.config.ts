@@ -94,11 +94,11 @@ export default defineConfig({
           const element = context.iframe.getByRole(role, { name });
           const box = await element.boundingBox();
           if (!box) throw new Error(`No ${role} named “${name}”`);
-          // The test frame may be scaled to fit; deltas are CSS pixels.
-          const cssWidth = await element.evaluate(
-            node => node.getBoundingClientRect().width
-          );
-          const scale = box.width / cssWidth;
+          // The test frame may be scaled to fit; deltas are CSS pixels. Its
+          // own width gives the scale, as the handle's is rounded in Firefox.
+          const frame = await context.iframe.owner().boundingBox();
+          const cssWidth = await element.evaluate(() => window.innerWidth);
+          const scale = frame!.width / cssWidth;
           const x = box.x + box.width / 2;
           const y = box.y + box.height / 2;
           await context.page.mouse.move(x, y);

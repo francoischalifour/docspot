@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
 
@@ -84,7 +84,7 @@ it('strengthens secondary text when the reader asks for more contrast', async ()
     const usual = lightness();
     await commands.emulateMedia({ contrast: 'more' });
     // Closer to the light palette's near-black text.
-    expect(lightness()).toBeLessThan(usual);
+    await vi.waitFor(() => expect(lightness()).toBeLessThan(usual));
   } finally {
     sample.remove();
   }
