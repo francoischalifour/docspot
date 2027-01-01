@@ -42,6 +42,7 @@ export function fold(text: string) {
   return text.normalize('NFD').replace(COMBINING_MARKS, '').toLowerCase();
 }
 
+const WORD_CHARACTER = /[\p{L}\p{N}]/u;
 const segmenters = new Map<string, Intl.Segmenter>();
 
 /**
@@ -55,7 +56,8 @@ export function getWords(text: string, language: string): string[] {
     segmenters.set(language, segmenter);
   }
   const words: string[] = [];
-  for (const { segment, isWordLike } of segmenter.segment(text))
-    if (isWordLike) words.push(fold(segment));
+  // Not `isWordLike`, which Firefox leaves false for Chinese characters.
+  for (const { segment } of segmenter.segment(text))
+    if (WORD_CHARACTER.test(segment)) words.push(fold(segment));
   return words;
 }

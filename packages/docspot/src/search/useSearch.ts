@@ -19,7 +19,12 @@ import {
 import { flushSync } from 'react-dom';
 
 import { type ChatRequest, useDocspotInternal } from '@/core/context';
-import { hasModifierKey, isCommandKey, isExternalUrl } from '@/core/platform';
+import {
+  focusAtEnd,
+  hasModifierKey,
+  isCommandKey,
+  isExternalUrl,
+} from '@/core/platform';
 import { isCommandShortcut, matchesAny } from '@/core/shortcuts';
 import { addRecentPage } from '@/core/storage';
 import { useScrollEdges } from '@/ui/useScrollEdges';
@@ -210,6 +215,11 @@ export function useSearch() {
     : !hasError && pageItems.length > 0;
   const canNavigate = activeItem?.query === query;
   const inputProps = autocomplete.getInputProps({ inputElement });
+  // Safari puts the caret before a query search opens with, such as one
+  // typed while the dialog loaded.
+  useEffect(() => {
+    if (inputElement) focusAtEnd(inputElement);
+  }, [inputElement]);
 
   // Enter pressed before the query's results arrive chooses once they do,
   // unless the query changes first.
@@ -479,6 +489,8 @@ export function useSearch() {
         : undefined,
       onFocus: () => autocomplete.setIsOpen(true),
       onChange: event => {
+        // Firefox reports composed text again once the composition ended.
+        if (event.currentTarget.value === state.query) return;
         inputProps.onChange(event);
         if (!(
           'isComposing' in event.nativeEvent && event.nativeEvent.isComposing
