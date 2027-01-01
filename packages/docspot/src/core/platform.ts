@@ -2,6 +2,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useSyncExternalStore,
 } from 'react';
@@ -223,14 +224,44 @@ export function runSiteCode<T>(run: () => T): T | undefined {
   }
 }
 
-/** Deduplicates a module import and remembers its result once loaded. */
-export function createModuleLoader<T>(load: () => Promise<T>) {
+/** Wait before retrying a failed import once. */
+const LOAD_RETRY_DELAY_MS = 350;
+
+export type ModuleLoader<T> = {
+  load: () => Promise<T>;
+  /** The module once loaded. */
+  get: () => T | undefined;
+  subscribe: (listener: () => void) => () => void;
+};
+
+/**
+ * Deduplicates a module import, retries it once, and remembers its result.
+ * After a failure, the next `load` tries again.
+ */
+export function createModuleLoader<T>(
+  importModule: () => Promise<T>
+): ModuleLoader<T> {
   let promise: Promise<T> | undefined;
   let loaded: T | undefined;
+  const listeners = new Set<() => void>();
+
+  async function importWithRetry() {
+    try {
+      return await importModule();
+    } catch {
+      await new Promise(resolve => setTimeout(resolve, LOAD_RETRY_DELAY_MS));
+      return importModule();
+    }
+  }
+
   return {
     load() {
-      promise ??= load().then(
-        module => (loaded = module),
+      promise ??= importWithRetry().then(
+        module => {
+          loaded = module;
+          listeners.forEach(listener => listener());
+          return module;
+        },
         (error: unknown) => {
           promise = undefined;
           throw error;
@@ -239,5 +270,37 @@ export function createModuleLoader<T>(load: () => Promise<T>) {
       return promise;
     },
     get: () => loaded,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
   };
+}
+
+/**
+ * A module a surface renders, loaded on mount and again each time the
+ * surface opens if it failed. Unlike `lazy`, a failed load reaches
+ * `onError` instead of taking down the page around Docspot.
+ */
+export function useModule<T>(
+  loader: ModuleLoader<T>,
+  isOpen: boolean,
+  onError: (error: unknown) => void
+) {
+  const loaded = useSyncExternalStore(
+    loader.subscribe,
+    loader.get,
+    () => undefined
+  );
+  const fail = useEffectEvent(onError);
+  useEffect(() => {
+    let isCurrent = true;
+    loader.load().catch((error: unknown) => {
+      if (isCurrent) fail(error);
+    });
+    return () => {
+      isCurrent = false;
+    };
+  }, [loader, isOpen]);
+  return loaded;
 }

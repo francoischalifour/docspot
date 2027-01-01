@@ -26,7 +26,7 @@ import {
   warnMissing,
 } from '@/core/context';
 import {
-  createModuleLoader,
+  type ModuleLoader,
   isChatBesidePage,
   isElementVisible,
   runSiteCode,
@@ -43,11 +43,6 @@ import { isSamePage, readChatLink, removeChatLink } from '@/core/url';
 /** Follows the page being read unless a request pins another page or none. */
 type PageContext = { follow: true } | { page: DocspotPage | undefined };
 
-type ChatLoader = ReturnType<typeof createModuleLoader<ChatRuntime>>;
-
-/** Wait before retrying a failed runtime load once. */
-const STARTUP_RETRY_DELAY_MS = 350;
-
 /**
  * Chat's lifecycle, conversation, draft, and attached page. The lifecycle
  * is an explicit state machine in `chatLifecycle`; this hook runs the side
@@ -57,7 +52,7 @@ export function useChatController(
   props: DocspotProps,
   config: DocspotConfig,
   url: DocspotUrlAdapter | null,
-  chatLoader: ChatLoader | null,
+  chatLoader: ModuleLoader<ChatRuntime> | null,
   triggers: TriggerRegistry
 ) {
   const { siteUrl, context } = props;
@@ -240,23 +235,11 @@ export function useChatController(
 
     const loaded = chatLoader.get();
     if (loaded) return settle(intent, loaded);
-    const loader = chatLoader;
-    async function loadWithRetry() {
-      try {
-        return await loader.load();
-      } catch {
-        await new Promise(resolve =>
-          setTimeout(resolve, STARTUP_RETRY_DELAY_MS)
-        );
-        if (pendingIntent(lifecycleRef.current) === intent)
-          return loader.load();
+    void chatLoader.load().then(
+      module => settle(intent, module),
+      (error: unknown) => {
+        if (dispatch({ type: 'loadFailed', intent })) reportError(error);
       }
-    }
-    void loadWithRetry().then(
-      loaded => {
-        if (loaded) settle(intent, loaded);
-      },
-      () => dispatch({ type: 'loadFailed', intent })
     );
   }
 

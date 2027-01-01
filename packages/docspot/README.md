@@ -842,6 +842,7 @@ Docspot gets ready before it's needed, so the first open and the first query don
 - Once the page has loaded and the browser is idle, the search dialog and chat load, and the search function's `preload` runs. A reader saving data or on a slow connection skips this.
 - They also load when a trigger is hovered, pressed, or focused, and when the modifier of a shortcut, such as ⌘ or Ctrl, is pressed before it. Opening search runs `preload` too.
 - Once loaded, the dialog opens in the same frame. Opened sooner, it keeps what is typed while it loads.
+- Code that fails to load, such as offline or after a new deploy, is tried again once. If that fails too, the page stays as it is, the error is reported as uncaught, for your monitoring to see, and opening search or chat again retries.
 - A query search opens with, from `?q=` or `openSearch(query)`, is searched while the dialog loads.
 - `createMiniSearchSearch` loads and builds its index on `preload`, and `createAlgoliaSearch` opens its connection. Algolia requests skip the CORS preflight.
 

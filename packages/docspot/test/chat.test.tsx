@@ -515,6 +515,7 @@ it('starts a fresh session when the chat transport changes', async () => {
 });
 
 it('retries startup once and keeps a linked question for a manual retry', async () => {
+  const errors = collectReportedErrors();
   const { transport, requests } = createTestChat({
     answer: () => ({
       text: 'Recovered.',
@@ -528,6 +529,8 @@ it('retries startup once and keeps a linked question for a manual retry', async 
   await render(<Docspot chat={createChat({ transport: load })} syncUrl />);
   await expect.element(panel().getByText('Opening chat')).toBeVisible();
   await expect.element(panel().getByText('Couldn’t open chat.')).toBeVisible();
+  // The reader sees a retry; the site's monitoring, the cause.
+  expect(errors).toEqual([new Error('Offline')]);
   expect(load).toHaveBeenCalledTimes(2);
   expect(requests).toHaveLength(0);
   await panel().getByRole('button', { name: 'Try again' }).click();

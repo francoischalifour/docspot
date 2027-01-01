@@ -1,17 +1,11 @@
-import { type ComponentProps, Suspense, lazy } from 'react';
+import { type ComponentProps, Suspense } from 'react';
 
 import {
   type SearchController,
   searchDialogFrameLoader,
   useDocspotInternal,
 } from '@/core/context';
-import { useTypedText } from '@/core/platform';
-
-const LazySearchDialog = /* @__PURE__ */ lazy(() =>
-  searchDialogFrameLoader
-    .load()
-    .then(module => ({ default: module.SearchDialogFrame }))
-);
+import { useModule, useTypedText } from '@/core/platform';
 
 /**
  * `<dialog>` props, including `ref`, except its content and `open`, which
@@ -27,12 +21,23 @@ export type SearchDialogProps = Omit<
 export function SearchDialog(props: SearchDialogProps) {
   const { config, search } = useDocspotInternal('Docspot.SearchDialog');
   if (!config.canSearch || !search.isOpen) return null;
-  // Once preloaded, the dialog renders in the same frame; lazy would wait one.
-  const Dialog =
-    searchDialogFrameLoader.get()?.SearchDialogFrame ?? LazySearchDialog;
+  return <OpenSearchDialog {...props} search={search} />;
+}
+
+function OpenSearchDialog({
+  search,
+  ...props
+}: SearchDialogProps & { search: SearchController }) {
+  const loaded = useModule(searchDialogFrameLoader, search.isOpen, error => {
+    // Opening search again loads it again.
+    reportError(error);
+    search.close();
+  });
+  const typedQuery = <TypedQuery search={search} />;
+  if (!loaded) return typedQuery;
   return (
-    <Suspense fallback={<TypedQuery search={search} />}>
-      <Dialog {...props} />
+    <Suspense fallback={typedQuery}>
+      <loaded.SearchDialogFrame {...props} />
     </Suspense>
   );
 }
