@@ -1,4 +1,10 @@
-import { Docspot, type DocspotItem, recentItems, useDocspot } from 'docspot';
+import {
+  Docspot,
+  type DocspotHandoffContext,
+  type DocspotItem,
+  recentItems,
+  useDocspot,
+} from 'docspot';
 import { createChat } from 'docspot/chat';
 import { chatGptHandoff, claudeHandoff } from 'docspot/handoffs';
 import { createMiniSearchSearch } from 'docspot/minisearch';
@@ -51,13 +57,7 @@ const chat = createChat({
 });
 
 // Handoffs send the query elsewhere, with a link to the best result.
-const prompt = ({
-  query,
-  results,
-}: {
-  query: string;
-  results: { url: string }[];
-}) =>
+const prompt = ({ query, results }: DocspotHandoffContext) =>
   results[0]
     ? `${query}\n\nRead ${new URL(results[0].url, location.href)} and answer.`
     : query;

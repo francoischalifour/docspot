@@ -1302,3 +1302,42 @@ it('reports the answer that deleting its conversation stops', async () => {
     expect(onEvent).toHaveBeenCalledWith({ type: 'chat.stop', conversationId })
   );
 });
+
+it('attaches page content that loads synchronously', async () => {
+  const { chat, nextRequest } = createTestChat();
+  await render(
+    <Docspot
+      chat={chat}
+      context={{
+        page: { url: '/install', title: 'Install' },
+        loadPage: () => 'Run the installer.',
+      }}
+    />
+  );
+  await openChat();
+  await userEvent.keyboard('How?{Enter}');
+  const reply = await nextRequest();
+  expect(reply.request.page?.content).toBe('Run the installer.');
+  reply.end();
+});
+
+it('names the new conversation that its first question then uses', async () => {
+  const onEvent = vi.fn();
+  const { chat } = createTestChat({ answer: () => 'Done.' });
+  await render(<Docspot chat={chat} onEvent={onEvent} />);
+  await openChat();
+  await userEvent.keyboard('First{Enter}');
+  await expect.element(answers().getByText('Done.')).toBeVisible();
+  await panel().getByRole('button', { name: 'New chat' }).click();
+  await userEvent.keyboard('Second{Enter}');
+  await vi.waitFor(() =>
+    expect(onEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'chat.submit', question: 'Second' })
+    )
+  );
+  const events = onEvent.mock.calls.map(([event]) => event);
+  const created = events.find(event => event.type === 'conversation.new');
+  const asked = events.find(event => event.question === 'Second');
+  expect(created.conversationId).toEqual(expect.any(String));
+  expect(created.conversationId).toBe(asked.conversationId);
+});

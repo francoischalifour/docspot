@@ -200,9 +200,9 @@ export function useChatController(
 
   /** What the reader was typing carries over, never lost. */
   function startConversation(loaded: ChatRuntime) {
-    replaceSession(loaded, createSession(loaded));
+    const { id } = replaceSession(loaded, createSession(loaded));
     setPageContext({ follow: true });
-    emit({ type: 'conversation.new' });
+    emit({ type: 'conversation.new', conversationId: id });
   }
 
   // Deleting the open conversation, here or in another tab, starts a new one.

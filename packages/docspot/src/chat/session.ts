@@ -116,9 +116,9 @@ function withPageContent(
       // Refresh insertion order so the oldest entry is least recently used.
       contents.delete(key);
     } else {
-      const loading = loadPage(page, {
-        signal: signal ?? new AbortController().signal,
-      }).then(result =>
+      const loading = Promise.resolve(
+        loadPage(page, { signal: signal ?? new AbortController().signal })
+      ).then(result =>
         typeof result === 'string' ? { content: result } : result
       );
       // Stopped, it leaves the cache, so asking again loads the page again.

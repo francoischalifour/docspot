@@ -151,7 +151,11 @@ export type DocspotPageContent = {
 export type DocspotLoadPage = (
   page: DocspotPage,
   options: { signal: AbortSignal }
-) => Promise<DocspotPageContent | string | null>;
+) =>
+  | DocspotPageContent
+  | string
+  | null
+  | Promise<DocspotPageContent | string | null>;
 
 export type DocspotContextInput = {
   /** The page being read. Chat attaches it to questions until removed. */
@@ -334,7 +338,7 @@ export type DocspotEvent =
   | { type: 'chat.error'; conversationId: string; error: unknown }
   | { type: 'chat.stop'; conversationId: string }
   | { type: 'chat.retry'; conversationId: string }
-  | { type: 'conversation.new' }
+  | { type: 'conversation.new'; conversationId: string }
   | { type: 'conversation.resume'; conversationId: string }
   | { type: 'conversation.delete'; conversationId: string }
   | { type: 'conversation.clear' };
