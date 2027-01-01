@@ -126,21 +126,20 @@ export function useChatController(
 
   /** This tab's panel, or the last one used, in a new tab. */
   function getTab(): TabState {
-    return stores.tab.get() ?? { ...stores.panel.get(), draft: '' };
+    const { open, conversationId } = stores.panel.get();
+    return stores.tab.get() ?? { open, conversationId, draft: '' };
   }
 
   /** Updates this tab's panel, and how a new tab starts. */
   function updatePanel(
     change: Partial<Pick<PanelState, 'open' | 'conversationId'>>
   ) {
-    const { open, conversationId, draft } = { ...getTab(), ...change };
-    stores.tab.set({ open, conversationId, draft });
-    stores.panel.set(state => ({ ...state, open, conversationId }));
+    stores.tab.set({ ...getTab(), ...change });
+    stores.panel.set(state => ({ ...state, ...change }));
   }
 
   function setDraft(draft: string) {
-    const { open, conversationId } = getTab();
-    stores.tab.set({ open, conversationId, draft });
+    stores.tab.set({ ...getTab(), draft });
   }
 
   function saveConversation(conversation: StoredConversation) {

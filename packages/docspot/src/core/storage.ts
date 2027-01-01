@@ -291,10 +291,7 @@ function parseConversations(value: unknown): StoredConversation[] | null {
 function parsePanel(value: unknown): PanelState | null {
   if (!isRecord(value)) return null;
   return {
-    open: value.open === true,
-    conversationId: isString(value.conversationId)
-      ? value.conversationId
-      : null,
+    ...parseActive(value),
     width:
       typeof value.width === 'number' && Number.isFinite(value.width)
         ? value.width
@@ -302,13 +299,19 @@ function parsePanel(value: unknown): PanelState | null {
   };
 }
 
-function parseTab(value: unknown): TabState | null {
-  if (!isRecord(value)) return null;
+function parseActive(value: Record<string, unknown>) {
   return {
     open: value.open === true,
     conversationId: isString(value.conversationId)
       ? value.conversationId
       : null,
+  };
+}
+
+function parseTab(value: unknown): TabState | null {
+  if (!isRecord(value)) return null;
+  return {
+    ...parseActive(value),
     draft: isString(value.draft) ? value.draft : '',
   };
 }
@@ -468,7 +471,7 @@ export function importDocspotHistory({
     const storage = getStorage(area);
     const key = `${namespace}:${name}`;
     try {
-      if (!storage || storage.getItem(key) !== null) return false;
+      if (storage?.getItem(key) !== null) return false;
       storage.setItem(key, JSON.stringify({ version: VERSION, value }));
       imported = true;
       return true;
