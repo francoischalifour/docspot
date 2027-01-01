@@ -331,7 +331,8 @@ export function useSearch() {
             ],
       onSelect: select,
     };
-    return conversation || prioritizeChat
+    // With nothing found here, asking these docs comes before asking elsewhere.
+    return conversation || prioritizeChat || handoffsStart === 0
       ? [askSource, ...resultSources]
       : [...resultSources, askSource];
   }

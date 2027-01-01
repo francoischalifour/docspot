@@ -558,6 +558,10 @@ it('says when nothing matches or search fails, beside what is offered for any qu
     .element(page.getByText('No results for “nothing”'))
     .toBeVisible();
   await expect.element(page.getByText('0 results')).toBeInTheDocument();
+  // These docs' own AI comes before asking elsewhere.
+  await expect
+    .element(page.getByRole('option', { name: /Ask AI/ }))
+    .toHaveAttribute('aria-selected', 'true');
   await expect
     .element(page.getByRole('option', { name: /Ask Claude/ }))
     .toBeVisible();
