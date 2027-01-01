@@ -16,6 +16,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { flushSync } from 'react-dom';
 
 import { type ChatRequest, useDocspotInternal } from '@/core/context';
 import { hasModifierKey, isCommandKey, isExternalUrl } from '@/core/platform';
@@ -304,8 +305,8 @@ export function useSearch() {
         inputElement?.focus();
         return;
       }
-      // Closed first, so what the action opens, such as a dialog, takes the focus.
-      close();
+      // Off the page first, so the action can focus the page or open a dialog.
+      flushSync(close);
       chosen.action({ query });
     } else if (item.conversation)
       openChat({ action: 'resume', conversation: item.conversation });

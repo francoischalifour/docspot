@@ -128,6 +128,37 @@ it('runs an action on click, with actions its only matches, in a group of its ow
   await expect.element(searchDialog()).not.toBeInTheDocument();
 });
 
+it.each(['Enter', 'a click', 'its preview'])(
+  'lets an action run with %s focus a field of the page',
+  async way => {
+    await render(
+      <>
+        <Docspot
+          search={search}
+          items={[
+            {
+              id: 'feedback',
+              title: 'Write feedback',
+              action: () => document.getElementById('feedback')?.focus(),
+            },
+          ]}
+          slots={{ preview: () => null }}
+        />
+        <input id="feedback" aria-label="Feedback" />
+      </>
+    );
+    await openSearch();
+    await userEvent.keyboard('feedback');
+    const option = page.getByRole('option', { name: 'Write feedback' });
+    await expect.element(option).toBeVisible();
+    if (way === 'Enter') await userEvent.keyboard('{Enter}');
+    else if (way === 'a click') await option.click();
+    else await page.getByRole('button', { name: 'Run' }).click();
+    await expect.element(searchDialog()).not.toBeInTheDocument();
+    await expect.element(page.getByLabelText('Feedback')).toHaveFocus();
+  }
+);
+
 it('runs an action and keeps search open with its query, with the modifier key', async () => {
   const { list, runs } = commands();
   await render(
