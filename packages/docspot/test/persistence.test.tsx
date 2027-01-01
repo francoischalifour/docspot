@@ -385,6 +385,42 @@ it('keeps a question whose answer a reload interrupts, to retry', async () => {
   await expect.element(log.getByText('Complete answer')).toBeVisible();
 });
 
+it.each([
+  { when: 'before its text', partial: undefined },
+  { when: 'partway', partial: 'Partial' },
+])('offers to retry an answer a reload cuts off $when', async ({ partial }) => {
+  const { chat, nextRequest } = createTestChat();
+  const view = <Docspot chat={chat} history />;
+  const screen = await render(view);
+  await page.getByRole('button', { name: 'Ask AI' }).first().click();
+  await userEvent.keyboard('Cut off{Enter}');
+  const reply = await nextRequest();
+  if (partial) {
+    reply.text(partial);
+    await expect.element(page.getByText(partial)).toBeVisible();
+  } else {
+    reply.tool('searchDocs', { query: 'ports' });
+    await expect.element(page.getByText('Searching for “ports”')).toBeVisible();
+  }
+  // A page going away loses its connection, and saves what it has.
+  reply.cut();
+  await expect.element(page.getByRole('alert')).toBeVisible();
+  await screen.unmount();
+
+  await render(view);
+  const log = page.getByRole('log');
+  await expect.element(log.getByText('Stopped', { exact: true })).toBeVisible();
+  await expect.element(log.getByText('Answer ready')).not.toBeInTheDocument();
+  await log
+    .getByRole('button', { name: partial ? 'Retry answer' : 'Try again' })
+    .click();
+  const retried = await nextRequest();
+  expect(retried.request.question).toBe('Cut off');
+  retried.text('Complete answer');
+  retried.end();
+  await expect.element(log.getByText('Complete answer')).toBeVisible();
+});
+
 it('keeps the saved answer until its retry completes', async () => {
   const { chat, nextRequest } = createTestChat();
   await render(<Docspot chat={chat} history />);

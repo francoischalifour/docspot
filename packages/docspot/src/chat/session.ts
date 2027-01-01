@@ -197,8 +197,9 @@ export function createSession(
               metadata: {
                 ...(candidate.metadata as object),
                 answeredAt,
-                // A stopped answer says so, rather than looking complete.
-                ...(isAbort && { stopped: true }),
+                // A partial answer says so, rather than looking complete. A
+                // page reloading cuts its answer, which reports an error.
+                ...((isAbort || isError) && { stopped: true }),
               },
             }
           : candidate
