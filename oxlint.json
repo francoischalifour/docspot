@@ -4,6 +4,9 @@
   "rules": {
     "react/rules-of-hooks": "error",
     "react-hooks/exhaustive-deps": "off",
+    // A component made while rendering is new each time, so React replaces
+    // what it drew and loses its focus and state. Render props are fine.
+    "react/no-unstable-nested-components": ["error", { "allowAsProps": true }],
     "typescript/await-thenable": "error",
     "typescript/no-array-delete": "error",
     "typescript/no-base-to-string": "error",

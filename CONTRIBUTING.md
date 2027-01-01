@@ -34,10 +34,11 @@ Examples import the built package, so keep the watcher running while you work on
 bun run check
 ```
 
-It runs every step CI runs: formatting, build, lint, types, browser tests, and package checks. To run one step:
+It runs every step CI runs: formatting, build, lint, types, browser tests, and package checks. Lint, types, sizes, and package checks read the build, so run `bun run build` first, and again after changing the source. To run one step:
 
 - `bun run format`: format files.
-- `bun run lint`: lint with oxlint, using type information, after `bun run build` since the examples import the build. Its config is `oxlint.json`.
+- `bun run lint`: lint with oxlint, using type information. Its config is `oxlint.json`.
+- `bun run typecheck`: check types in the package and the examples.
 - `bun run test`: run the browser tests in Chromium. Add a file or `-t <name>` after `bun run --cwd packages/docspot test` to run some.
 - `bun run --filter docspot check:package`: check the published package, entry point isolation, tree shaking, eager sizes, and server rendering.
 
@@ -48,7 +49,7 @@ It runs every step CI runs: formatting, build, lint, types, browser tests, and p
 | `bun run size`  | `packages/docspot/baselines/size.json`  |
 | `bun run bench` | `packages/docspot/baselines/bench.json` |
 
-`size` bundles common import sets as an application would, minified and gzipped, without peer dependencies, and reports the code each loads up front and on demand. `bench` runs fixed interactions in Chromium and counts React commits and component renders, which follow from the code; durations are printed but not compared. Both fail when a number grows past its baseline: 1% for sizes, 10% for counts. Run `bun run build` before `size`.
+`size` bundles common import sets as an application would, minified and gzipped, without peer dependencies, and reports the code each loads up front and on demand. `bench` runs fixed interactions in Chromium and counts React commits and component renders, which follow from the code; durations are printed but not compared. Both fail when a number grows past its baseline: 1% for sizes, 10% for counts.
 
 To record an intended change, run `bun run --filter docspot size --update` or `bun run --filter docspot bench --update`, and include the change in the pull request. `size --markdown` prints a table to paste.
 
