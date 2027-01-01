@@ -237,7 +237,7 @@ The methods keep their identity across renders, so they are safe in effect depen
 | `syncUrl`      | `true` for the browser history, or an adapter for routers that own it                                                                                               |
 | `preload`      | `false` loads search and chat only on open, or with `preloadSearch()` and `preloadChat()`                                                                           |
 | `searchOpen`   | Controls whether search is open, with `onSearchOpenChange`. See [Controlled state](#controlled-state)                                                               |
-| `query`        | Controls the search query, with `onQueryChange`                                                                                                                     |
+| `searchQuery`  | Controls the search query, with `onSearchQueryChange`                                                                                                               |
 | `chatOpen`     | Controls whether chat is open, with `onChatOpenChange`                                                                                                              |
 | `slots`        | Components that replace parts of the interface                                                                                                                      |
 | `locale`       | The interface's language, from `docspot/locale` or your own. See [Languages and text](#languages-and-text)                                                          |
@@ -763,8 +763,8 @@ const [query, setQuery] = useState('');
   search={search}
   searchOpen={searchOpen}
   onSearchOpenChange={setSearchOpen}
-  query={query}
-  onQueryChange={setQuery}
+  searchQuery={query}
+  onSearchQueryChange={setQuery}
 />;
 ```
 

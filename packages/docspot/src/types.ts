@@ -383,10 +383,10 @@ type DocspotSearchProps = {
   searchOpen?: boolean;
   /** Called when Docspot asks to open or close search. */
   onSearchOpenChange?: (open: boolean) => void;
-  /** Controls the search query, with `onQueryChange`. */
-  query?: string;
+  /** Controls the search query, with `onSearchQueryChange`. */
+  searchQuery?: string;
   /** Called when the query changes, by typing or otherwise. */
-  onQueryChange?: (query: string) => void;
+  onSearchQueryChange?: (query: string) => void;
 };
 
 /**

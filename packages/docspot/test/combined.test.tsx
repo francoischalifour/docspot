@@ -330,7 +330,7 @@ it('keeps typing with an inline adapter whose router writes later', async () => 
         <output>{query}</output>
         <Docspot
           search={() => results}
-          onQueryChange={setQuery}
+          onSearchQueryChange={setQuery}
           syncUrl={{
             read: () => search,
             // Like a router's navigate, which applies a moment later.
@@ -533,8 +533,8 @@ it('lets a parent control whether search is open and its query', async () => {
             onSearchOpenChange(next);
             setOpen(next);
           }}
-          query={query}
-          onQueryChange={setQuery}
+          searchQuery={query}
+          onSearchQueryChange={setQuery}
           onEvent={event => events.push(event.type)}
         />
       </>
@@ -629,8 +629,8 @@ it('keeps the URL in sync when a parent replaces a typed query', async () => {
     return (
       <Docspot
         search={() => results}
-        query={replacement ?? query}
-        onQueryChange={setQuery}
+        searchQuery={replacement ?? query}
+        onSearchQueryChange={setQuery}
         syncUrl
       />
     );
