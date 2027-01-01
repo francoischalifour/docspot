@@ -27,7 +27,7 @@ export function ConversationHeader() {
       )}
       <IconButton
         label={messages.hide}
-        shortcut={['esc']}
+        shortcut={['escape']}
         onClick={conversation.onClose}
       >
         {/* Slides away beside the page; closes when it covers the screen. */}

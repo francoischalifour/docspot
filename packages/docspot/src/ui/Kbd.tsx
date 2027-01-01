@@ -5,11 +5,14 @@ import { cx } from '@/ui/cx';
 import { LocaleContext } from '@/ui/LocaleContext';
 
 const keySymbols: Record<string, string> = {
+  meta: '⌘',
   enter: '↵',
   tab: '⇥',
   shift: '⇧',
-  up: '↑',
-  down: '↓',
+  arrowup: '↑',
+  arrowdown: '↓',
+  arrowleft: '←',
+  arrowright: '→',
 };
 
 type KbdProps = ComponentProps<'kbd'> & {
@@ -18,8 +21,9 @@ type KbdProps = ComponentProps<'kbd'> & {
 };
 
 /**
- * Keyboard keys. `mod` is ⌘ on Apple platforms and Ctrl elsewhere, and
- * `alt` is ⌥ on Apple platforms.
+ * Keyboard keys, named as `aria-keyshortcuts` names them, in any case.
+ * `mod` is ⌘ on Apple platforms and Ctrl elsewhere, and `alt` is ⌥ on Apple
+ * platforms.
  */
 export function Kbd({
   keys,
@@ -29,6 +33,17 @@ export function Kbd({
 }: KbdProps) {
   const isApple = useIsApplePlatform();
   const labels = use(LocaleContext).keys;
+
+  function print(key: string) {
+    const name = key.toLowerCase();
+    if (name === 'mod') return isApple ? '⌘' : labels.control;
+    if (name === 'control') return labels.control;
+    if (name === 'alt') return isApple ? '⌥' : 'Alt';
+    if (name === 'escape') return labels.escape;
+    // Letters print as on the keycap: ⌘K, not ⌘k.
+    return keySymbols[name] ?? (key.length === 1 ? key.toUpperCase() : key);
+  }
+
   return (
     <kbd
       data-ghost={variant === 'ghost' || undefined}
@@ -36,21 +51,7 @@ export function Kbd({
       {...props}
     >
       {keys.map(key => (
-        <span key={key}>
-          {(key === 'mod' && isApple) || key === 'meta'
-            ? '⌘'
-            : key === 'mod' || key === 'control'
-              ? labels.control
-              : key === 'alt'
-                ? isApple
-                  ? '⌥'
-                  : 'Alt'
-                : key === 'esc'
-                  ? labels.escape
-                  : (keySymbols[key] ??
-                    // Letters print as on the keycap: ⌘K, not ⌘k.
-                    (key.length === 1 ? key.toUpperCase() : key))}
-        </span>
+        <span key={key}>{print(key)}</span>
       ))}
     </kbd>
   );

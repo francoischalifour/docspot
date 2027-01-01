@@ -276,7 +276,7 @@ type DocspotItem = {
   icon?: ReactNode;
   description?: string; // Says what it does in the preview
   keywords?: string[]; // Other words that find it among `items`
-  shortcut?: string; // As aria-keyshortcuts writes it, such as "Meta+S"
+  shortcut?: string; // As aria-keyshortcuts writes it, such as "Mod+S", ⌘S or Ctrl S
   preview?: ComponentType<{ item: DocspotItem; query: string }>; // Replaces the preview's title and description
 };
 
