@@ -64,6 +64,8 @@ export function useSearch() {
     null
   );
   const formRef = useRef<HTMLFormElement>(null);
+  // The text a composition just ended with, until the next change.
+  const composedRef = useRef<string | null>(null);
   const {
     ref: listRef,
     bind: bindList,
@@ -490,7 +492,9 @@ export function useSearch() {
       onFocus: () => autocomplete.setIsOpen(true),
       onChange: event => {
         // Firefox reports composed text again once the composition ended.
-        if (event.currentTarget.value === state.query) return;
+        const isRepeated = event.currentTarget.value === composedRef.current;
+        composedRef.current = null;
+        if (isRepeated) return;
         inputProps.onChange(event);
         if (!(
           'isComposing' in event.nativeEvent && event.nativeEvent.isComposing
@@ -498,6 +502,7 @@ export function useSearch() {
           search.setQuery(event.currentTarget.value);
       },
       onCompositionEnd: event => {
+        composedRef.current = event.currentTarget.value;
         inputProps.onCompositionEnd(event);
         search.setQuery(event.currentTarget.value);
       },
